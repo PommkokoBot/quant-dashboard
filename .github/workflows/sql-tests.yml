@@ -1,0 +1,94 @@
+# Runs the SQL test suites against a real PostgreSQL server.
+#
+# Why this exists: until now every file in sql/ was written, reviewed by eye and
+# then pasted straight into the Supabase SQL editor. The suites that prove those
+# files correct were written on a sandbox and never left it, so nothing guarded
+# them once the session ended -- and a rule nobody can re-check is the kind this
+# repo has been burned by before.
+#
+# What each suite does: create an empty database, load a fixture that mirrors the
+# real schema the file touches, run the delivered .sql file UNCHANGED, then run
+# assertions against the result. Running the file unchanged is the point. If a
+# line had to be edited to make it run here, the thing under test would not be
+# the thing that gets pasted into production.
+#
+# The mutation step is not decoration: a suite that has only ever been seen
+# passing proves nothing. CI breaks each delivered file on purpose -- 9 ways for
+# membership_history, 10 for brief_revision -- and fails if any break slips past.
+#
+# The service is pinned to postgres:17 to match production (17.6). The sandbox
+# these suites were written on only has 16, so this workflow is the first place
+# they are checked against the major version that actually runs them.
+#
+# The runner is pinned (not ubuntu-latest) for the same reason as daily-fetch.yml.
+name: sql tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "sql/**"
+      - "tests/sql/**"
+      - ".github/workflows/sql-tests.yml"
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  sql:
+    runs-on: ubuntu-24.04
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # The runner image ships a psql client; this records which one, so a
+      # future failure that turns out to be a client/server version difference
+      # is visible in the log instead of being guessed at.
+      - name: Which psql and which server
+        run: |
+          psql --version
+          psql -d postgres -tAc "select version()"
+
+      - name: membership_history — the file installs and the assertions hold
+        run: bash ./tests/sql/run_suite.sh membership_history
+
+      - name: brief_revision — the file installs and the assertions hold
+        run: bash ./tests/sql/run_suite.sh brief_revision
+
+      # Re-running a delivered file must change nothing. Every file in sql/ is
+      # pasted by hand, so "I may have run this already" is a normal state, not
+      # an edge case.
+      - name: membership_history — running the file twice changes nothing
+        env:
+          QD_RUN_TWICE: "1"
+        run: bash ./tests/sql/run_suite.sh membership_history
+
+      - name: brief_revision — running the file twice changes nothing
+        env:
+          QD_RUN_TWICE: "1"
+        run: bash ./tests/sql/run_suite.sh brief_revision
+
+      - name: The membership_history suite can go red
+        run: python3 tests/sql/mutate.py membership_history
+
+      - name: The brief_revision suite can go red
+        run: python3 tests/sql/mutate.py brief_revision
