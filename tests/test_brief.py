@@ -1193,7 +1193,7 @@ def test_gate5_asks_for_the_monthly_baseline_for_a_monthly_claim():
 
 def test_validate_runs_gate5_too():
     bad = say("สัปดาห์ที่ 46 ในอดีตปิดบวก 60.00%", ["seasonal.week_current.win_pct"],
-              heading="สถิติฤดูกาล")
+              heading="สถิติฤดูกาลของ SPY")
     assert any(x.gate == 5 for x in bg.validate(bad, SEL))
 
 
@@ -1448,7 +1448,7 @@ def _weak_sheet():
     return bf.select_facts(s)
 
 
-def _two_sentence_section(first_facts, second_facts, heading="ความกว้างของตลาดและปฏิทิน"):
+def _two_sentence_section(first_facts, second_facts, heading="List Breadth & Calendar"):
     return {"sections": [{"heading": heading, "sentences": [
         {"text": "ความกว้างของตลาดอ่อนแอลง อยู่ที่ 45.16% หรือ 42 กอง จาก 93 กอง",
          "facts": first_facts},
@@ -1473,7 +1473,7 @@ def test_fragile_word_still_needs_a_breadth_fact_in_its_own_sentence():
     # ความกว้างเลย ต้องถูกกัก แม้หัวข้อเดียวกันจะมีค่าทั้งสองอยู่ในประโยคอื่น
     # (รอบ B2b-1.2 ผ่อนเฉพาะ "ค่าล่าสุดต้องอยู่ประโยคเดียวกัน" ไม่ได้ผ่อนข้อนี้)
     sel = _weak_sheet()
-    r = {"sections": [{"heading": "ความกว้างของตลาดและปฏิทิน", "sentences": [
+    r = {"sections": [{"heading": "List Breadth & Calendar", "sentences": [
         {"text": "ภาวะตลาดอ่อนแอลง", "facts": []},
         {"text": "สัดส่วนเหนือ SMA200 อยู่ที่ 45.16% จาก 54.84% เมื่อ 21 วันก่อน",
          "facts": ["breadth.today.pct", "breadth.prior_21d.pct"]},
@@ -1488,7 +1488,7 @@ def test_fragile_word_does_not_borrow_the_comparison_from_another_section():
     r = {"sections": [
         {"heading": "ภาพรวม", "sentences": [
             {"text": "ความกว้าง 21 วันก่อนอยู่ที่ 54.84%", "facts": ["breadth.prior_21d.pct"]}]},
-        {"heading": "ความกว้างของตลาดและปฏิทิน", "sentences": [
+        {"heading": "List Breadth & Calendar", "sentences": [
             {"text": "ความกว้างของตลาดอ่อนแอลง อยู่ที่ 45.16%", "facts": ["breadth.today.pct"]}]},
     ]}
     assert [x.code for x in bg.gate4_adjectives(r, sel)] == ["unbacked_adjective"]
@@ -1500,7 +1500,7 @@ def test_fragile_word_direction_is_still_checked_across_sentences():
     s["groups"]["breadth"]["today"]["pct"] = 45.1612903225806
     s["groups"]["breadth"]["prior_21d"]["pct"] = 40.0
     sel = bf.select_facts(s)
-    r = {"sections": [{"heading": "ความกว้างของตลาดและปฏิทิน", "sentences": [
+    r = {"sections": [{"heading": "List Breadth & Calendar", "sentences": [
         {"text": "ความกว้างของตลาดอ่อนแอลง อยู่ที่ 45.16%", "facts": ["breadth.today.pct"]},
         {"text": "เทียบกับ 21 วันก่อนที่ 40.00%", "facts": ["breadth.prior_21d.pct"]},
     ]}]}
@@ -1575,8 +1575,8 @@ def test_golden_sheet_reproduces_the_second_no_write_run_and_now_passes():
     """
     sel = bf.select_facts(golden()["sheet"])
     r = {"sections": [
-        {"heading": "ความกว้างของตลาดและปฏิทิน", "sentences": [
-            {"text": "ภาวะตลาดอ่อนแอลง โดยสัดส่วนกองทุนที่อยู่เหนือ SMA200 ณ วันที่ 2026-11-13 "
+        {"heading": "List Breadth & Calendar", "sentences": [
+            {"text": "สัดส่วนกองทุนที่อยู่เหนือ SMA200 อ่อนแอลง โดย ณ วันที่ 2026-11-13 "
                      "ลดลงมาอยู่ที่ 45.16% หรือคิดเป็น 42 กองจากทั้งหมด 93 กองทุนที่ติดตาม",
              "facts": ["breadth.today.pct", "breadth.today.above", "breadth.today.universe"]},
             {"text": "เมื่อเทียบกับ 21 วันก่อนหน้าที่สัดส่วนกองทุนเหนือ SMA200 อยู่ที่ 55.91% "
@@ -1584,7 +1584,7 @@ def test_golden_sheet_reproduces_the_second_no_write_run_and_now_passes():
              "facts": ["breadth.prior_21d.pct", "breadth.prior_21d.above",
                        "breadth.prior_21d.universe"]},
         ]},
-        {"heading": "สถิติฤดูกาล", "sentences": [
+        {"heading": "สถิติฤดูกาลของ SPY", "sentences": [
             {"text": "ในอดีต SPY สัปดาห์ที่ 46 เคยมีสัดส่วนครั้งที่ปิดบวก 60.00% และมีผลตอบแทน"
                      "เฉลี่ย +0.27% จากการคิดคำนวณ 10 ครั้ง เมื่อเทียบกับค่าปกติทุกสัปดาห์ที่มี"
                      "สัดส่วนปิดบวก 58.90% และผลตอบแทนเฉลี่ย +0.29% จาก 521 งวด",
@@ -1671,7 +1671,7 @@ def test_non_seasonal_facts_imply_no_period():
 def test_the_real_held_brief_now_passes_every_gate_on_the_real_sheet():
     """ทั้งสองประโยคที่ถูกกักจริงเมื่อ 15 พ.ย. 2026 รอบที่สาม ด้วยแผ่นจริง"""
     sel = bf.select_facts(golden()["sheet"])
-    r = {"sections": [{"heading": "สถิติฤดูกาล", "sentences": [
+    r = {"sections": [{"heading": "สถิติฤดูกาลของ SPY", "sentences": [
         {"text": "ในอดีต SPY สัปดาห์ที่ 46 เคยปิดบวก 60.00% มีผลตอบแทนเฉลี่ย +0.27% "
                  "จาก 10 ครั้ง เมื่อเทียบกับค่าปกติทุกสัปดาห์ที่ปิดบวก 58.90% "
                  "และมีผลตอบแทนเฉลี่ย +0.29% จาก 521 งวด",
@@ -1846,7 +1846,7 @@ def test_the_volatility_section_exists_and_names_the_window():
     assert "ความผันผวนและตำแหน่งราคา" in headings
     what = dict(bp.SECTIONS)["ความผันผวนและตำแหน่งราคา"]
     assert "กรอบ 1 ปี" in what and "52" not in what
-    assert headings[-1] == "สถิติฤดูกาล"       # ลำดับท้ายไม่เปลี่ยน
+    assert headings[-1] == "สถิติฤดูกาลของ SPY"       # ลำดับท้ายไม่เปลี่ยน
 
 
 def test_golden_sheet_risk_values_reach_the_model_unchanged():
@@ -1934,7 +1934,7 @@ def test_the_label_ticker_check_itself_can_go_red():
 def test_the_week_number_sentence_that_was_held_on_16_nov_now_passes():
     """ประโยคจริงจากรอบ no-write 16 พ.ย. 2026 ที่ด่าน 2 กักเพราะคำว่า ISO"""
     sel = bf.select_facts(golden()["sheet"])
-    r = {"sections": [{"heading": "สถิติฤดูกาล", "sentences": [
+    r = {"sections": [{"heading": "สถิติฤดูกาลของ SPY", "sentences": [
         {"text": "ในอดีต SPY สำหรับสัปดาห์ ISO ที่ 46 เคยมีสัดส่วนครั้งที่ปิดบวก 60.00% "
                  "และมีผลตอบแทนเฉลี่ย +0.27% จาก 10 ครั้ง เมื่อเทียบกับค่าปกติทุกสัปดาห์ "
                  "ที่มีสัดส่วนปิดบวก 58.90% และผลตอบแทนเฉลี่ย +0.29% จาก 521 งวด",
@@ -1955,7 +1955,7 @@ def test_the_prompt_says_the_baseline_is_needed_in_every_seasonal_sentence():
     assert "ประโยคของแต่ละงวด" in bp.SYSTEM
     # และด่านยังเข้มเหมือนเดิม: งวดที่สองไม่มีฐานเทียบ ต้องถูกกัก
     sel = bf.select_facts(golden()["sheet"])
-    r = {"sections": [{"heading": "สถิติฤดูกาล", "sentences": [
+    r = {"sections": [{"heading": "สถิติฤดูกาลของ SPY", "sentences": [
         {"text": "ในอดีต SPY สัปดาห์ที่ 47 เคยปิดบวก 50.00% จาก 10 ครั้ง",
          "facts": ["seasonal.week_next.win_pct", "seasonal.week_next.n"]},
     ]}]}
@@ -1990,7 +1990,7 @@ def test_prompt_tells_the_model_to_pick_instead_of_listing_everything():
     assert f"ตัวเลขต่อหัวข้อไม่เกิน {bp.SECTION_NUMBERS_TARGET} ตัว" in bp.SYSTEM
     # หัวข้อที่พุ่งเกินในฉบับซ้อม ต้องถูกสั่งให้เลือก
     assert "ไม่ต้องไล่ทุกกองทุกกรอบเวลา" in dict(bp.SECTIONS)["ภาพรวม"]
-    assert "ไม่เกินสามกอง" in dict(bp.SECTIONS)["เด่นและแย่"]
+    assert "ไม่เกินสามกอง" in dict(bp.SECTIONS)["หัวแถวและท้ายแถว"]
 
 
 def test_prompt_gives_the_order_sentence_pattern_and_forbids_one_rank_for_many():
@@ -2019,11 +2019,11 @@ def test_the_number_counter_matches_what_the_published_briefs_measured():
     เคสนี้คือประโยคจริงจากบทสรุปที่เผยแพร่เมื่อ 13 พ.ย. ซึ่งนับได้ 6 ตัว
     (42 · 93 · 45.16 · 52 · 93 · 55.91) — ตัวเลขวันที่ไม่นับ
     """
-    r = {"sections": [{"heading": "ความกว้างของตลาดและปฏิทิน", "sentences": [
+    r = {"sections": [{"heading": "List Breadth & Calendar", "sentences": [
         {"text": "เมื่อ 2026-11-13 มีกองทุนที่อยู่เหนือ SMA200 จำนวน 42 จาก 93 กอง "
                  "คิดเป็น +45.16% ลดลงจาก 52 จาก 93 กอง (+55.91%) ในช่วง 21 วันก่อนหน้า",
          "facts": []}]}]}
-    assert _numbers_per_section(r) == {"ความกว้างของตลาดและปฏิทิน": 6}
+    assert _numbers_per_section(r) == {"List Breadth & Calendar": 6}
 
 
 # ---------------------------------------------------------------- รอบ B2b-1.2
@@ -2036,7 +2036,7 @@ def test_the_fragile_sentence_that_was_held_on_16_nov_now_passes():
     ในประโยคของค่าเทียบ ด่าน 4 จึงรายงาน "ล่าสุด=None" และกักบทสรุปทั้งฉบับ
     """
     sel = bf.select_facts(golden()["sheet"])
-    r = {"sections": [{"heading": "ความกว้างของตลาดและปฏิทิน", "sentences": [
+    r = {"sections": [{"heading": "List Breadth & Calendar", "sentences": [
         {"text": "ความกว้างของตลาด ณ วันที่ 2026-11-13 เปราะบาง โดยสัดส่วนกองทุน"
                  "ที่อยู่เหนือ SMA200 อยู่ที่ 45.16% (42 จาก 93 กอง)",
          "facts": ["breadth.today.pct", "breadth.today.above",
@@ -2057,7 +2057,7 @@ def test_fragile_word_without_any_breadth_fact_in_the_sentence_is_still_held():
     ทั้งที่มันพูดถึงกองทุนรายตัว ไม่ได้พูดถึงความกว้างของตลาดเลย
     """
     sel = bf.select_facts(golden()["sheet"])
-    r = {"sections": [{"heading": "ความกว้างของตลาดและปฏิทิน", "sentences": [
+    r = {"sections": [{"heading": "List Breadth & Calendar", "sentences": [
         {"text": "ส่วนต่าง QQQ − SPY อ่อนแอลง", "facts": ["pair.qqq_spy.spread"]},
         {"text": "สัดส่วนเหนือ SMA200 อยู่ที่ 45.16% จาก 55.91% เมื่อ 21 วันก่อน",
          "facts": ["breadth.today.pct", "breadth.prior_21d.pct"]},
@@ -2108,7 +2108,7 @@ def test_prompt_version_and_fingerprint_move_together():
     แล้วลายนิ้วมือต้องตาม · ถ้าอัปลายนิ้วมือแต่ลืมขยับเวอร์ชัน บทสรุปสองฉบับ
     จะอ้าง prompt_version เดียวกันทั้งที่กติกาต่างกัน เคสนี้คือตัวจับ
     """
-    assert (bp.PROMPT_VERSION, bp.PROMPT_FINGERPRINT) == ("v2.6", "8a88baa87aa0")
+    assert (bp.PROMPT_VERSION, bp.PROMPT_FINGERPRINT) == ("v2.7", "c37d0f402d0c")
 
 
 # --- รอบ B2b-1.2 เพิ่มเติม · รุ่นที่ถูกปิดต้องไม่ทำให้รอบพังทั้งรอบ --------
@@ -2214,3 +2214,100 @@ def test_the_bucket_label_reaches_the_facts_the_model_sees():
     assert texts, "ไม่มี fact ของกลุ่มนี้เลย"
     assert all("สวนทาง" not in t for t in texts)
     assert any("Negative Correlation" in t for t in texts)
+
+
+# ===========================================================================
+# รอบคุณภาพบทสรุป (7 ธ.ค. 2026) — v2.7
+# ===========================================================================
+
+def test_allowed_phrase_with_a_thai_suffix_is_not_hit_by_the_banned_word():
+    """บทสรุปของ 4 ธ.ค. 2026 ถูกกักทั้งฉบับเพราะคำเดียว
+
+    โมเดลเขียน "ขยายตัวชัดเจน" ซึ่งคร่อม `ขยายตัวชัด` ที่อนุญาต (และมี ATR
+    เปอร์เซ็นไทล์ 97.22 รองรับตามเกณฑ์) กับ `ชัดเจน` ที่ห้าม พร้อมกัน
+    """
+    r = say("SPY ขยายตัวชัดเจนด้วยเปอร์เซ็นไทล์ของ ATR ในกรอบ 1 ปีที่ 100",
+            ["risk.SPY.atr_pctile_1y"])
+    assert bg.gate3_language(r) == []
+    assert bg.gate4_adjectives(r, SEL) == []
+
+
+def test_the_banned_word_still_fails_when_no_allowed_phrase_covers_it():
+    """คู่ของเทสต์บน · ถ้าปล่อยให้ "ชัดเจน" ผ่านเพราะมีอะไรนำหน้า
+    "แนวโน้มชัดเจน" จะผ่านไปด้วย ซึ่งเป็นคำขยายที่ไม่มีเกณฑ์ใดรองรับ
+    """
+    assert [x.code for x in bg.gate3_language(say("แนวโน้มชัดเจนขึ้น", []))] == ["advice"]
+
+
+def test_masking_does_not_let_an_unearned_conditional_word_through():
+    """ด่าน 3 เลิกตัดสินคำมีเงื่อนไข แต่ด่าน 4 ยังบังคับเกณฑ์เหมือนเดิม"""
+    r = say("DBC ขยายตัวชัดเจนด้วยเปอร์เซ็นไทล์ของ ATR ในกรอบ 1 ปีที่ 61.9",
+            ["risk.DBC.atr_pctile_1y"])
+    assert bg.gate3_language(r) == []
+    assert [x.code for x in bg.gate4_adjectives(r, SEL)] == ["unbacked_adjective"]
+
+
+def test_english_business_labels_and_flow_words_fail():
+    """7 ธ.ค. 2026: ตัวอย่างบทสรุปจาก LLM อีกตัวเดินผ่านด่านนี้ได้ ทั้งที่
+    อ้างการไหลของเงินและแปะป้ายลักษณะธุรกิจ เพราะเขียนเป็นอังกฤษ
+    """
+    for w in ("a defensive tilt", "cyclical names led the way",
+              "clear inflow into bonds", "a safe haven bid", "a risk-off session"):
+        assert [x.code for x in bg.gate3_language(say(w, []))] == ["advice"], w
+
+
+def test_safe_haven_phrase_without_the_leading_verb_fails():
+    """บัญชีเดิมห้าม "เข้าหลุมหลบภัย" ซึ่งเทียบข้อความย่อยไม่ตรงกับ
+    "กลายเป็นหลุมหลบภัย" — รูรั่วที่ตัวอย่างของ LLM อีกตัวเปิดให้เห็น
+    """
+    f = bg.gate3_language(say("กลุ่มนี้กลายเป็นหลุมหลบภัยของรอบนี้", []))
+    assert [x.code for x in f] == ["advice"]
+
+
+def test_market_as_the_subject_of_a_breadth_sentence_fails():
+    """กติกาข้อ 16 ห้ามไว้ตั้งแต่ v2.6 แต่ไม่มีด่านบังคับจนถึงรอบนี้"""
+    r = say("ภาวะตลาดอ่อนแอลง โดยสัดส่วนอยู่ที่ 45.16%", ["breadth.today.pct"])
+    assert "market_subject" in [x.code for x in bg.gate3_language(r)]
+
+
+def test_the_word_market_is_still_allowed_where_it_is_true():
+    """ห้ามเฉพาะประโยคที่อ้าง breadth.* — "ตลาดเกิดใหม่" เป็นชื่อสินทรัพย์
+    ของ EEM และ "วันที่ตลาดสหรัฐปิดทำการ" เป็นข้อเท็จจริงของปฏิทิน
+    """
+    assert bg.gate3_language(say("ตลาดเกิดใหม่ปรับขึ้น", ["ret.EEM.21d"])) == []
+    assert bg.gate3_language(say("วันที่ 2026-12-25 ตลาดสหรัฐปิดทำการ", ["events.1"])) == []
+
+
+def _sel_with_equal_seasonal_mean():
+    s = sheet()
+    s["groups"]["seasonal"]["baseline_week"]["mean_pct"] = 0.42   # เท่ากับ week_current
+    return bf.select_facts(s)
+
+
+def test_comparative_fails_when_every_cited_pair_is_equal():
+    sel = _sel_with_equal_seasonal_mean()
+    r = say("ในอดีตสัปดาห์ที่ 46 มีผลตอบแทนเฉลี่ย +0.42% ซึ่งสูงกว่าค่าปกติที่ +0.42%",
+            ["seasonal.week_current.mean_pct", "seasonal_baseline.week.mean_pct"])
+    assert [x.code for x in bg.gate4_adjectives(r, sel)] == ["equal_values"]
+
+
+def test_comparative_passes_when_one_pair_really_differs():
+    """รูปประโยคของฉบับ 4 ธ.ค. 2026: ค่าเฉลี่ยเท่ากันพอดี (+0.29% ทั้งคู่)
+    แต่สัดส่วนปิดบวกต่างกันจริง และคำว่า "สูงกว่า" เกาะกับสัดส่วน
+    ประโยคนั้นจึงถูก ด่านต้องไม่กัก
+    """
+    sel = _sel_with_equal_seasonal_mean()
+    r = say("ในอดีตสัปดาห์ที่ 46 เคยปิดบวก 60.00% ซึ่งสูงกว่าค่าปกติที่ 58.90% "
+            "โดยผลตอบแทนเฉลี่ย +0.42% เท่ากับค่าปกติ",
+            ["seasonal.week_current.win_pct", "seasonal_baseline.week.win_pct",
+             "seasonal.week_current.mean_pct", "seasonal_baseline.week.mean_pct"])
+    assert bg.gate4_adjectives(r, sel) == []
+
+
+def test_no_section_heading_claims_to_speak_for_the_market():
+    """หัวข้อเป็นข้อความที่เราเขียนเอง และกติกาข้อ 17 สั่งให้โมเดลลอกตรงตัว
+    ถ้าหัวข้อมีคำว่า "ตลาด" เราก็เป็นคนใส่คำนั้นลงในบทสรุปเอง
+    """
+    assert len(bp.SECTIONS) == 7
+    for heading, _ in bp.SECTIONS:
+        assert "ตลาด" not in heading, heading
