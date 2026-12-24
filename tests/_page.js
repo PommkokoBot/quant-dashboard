@@ -24,6 +24,37 @@ const fs = require("fs");
 const path = require("path");
 const { JSDOM } = require("jsdom");
 
+// ---- นาฬิกาที่แช่ไว้ (QD_PIN_NOW) ----
+// ชุดเทสต์ที่ตรึงตัวเลขไว้ต้องได้คำตอบเดิมไม่ว่าจะรันวันไหน แต่หน้าเว็บถาม
+// "วันนี้วันที่เท่าไหร่" เพื่อคำนวณว่าจะดึงราคาย้อนไปถึงไหน (approxStartDateForPeriods)
+// ข้อมูลในห้องซ้อมตรึงไว้ตายตัว ส่วนวันนี้เดินทุกวัน สองอย่างนี้จึงถ่างออกจากกัน
+// วันละวัน แล้วแถวเก่าสุดก็ร่วงออกนอกหน้าต่างไปทีละแถว — ค่าที่ตรึงไว้จึงเขียว
+// ในวันที่จับค่า แล้วแดงเองภายในสัปดาห์เดียวโดยไม่มีใครแตะโค้ด (เกิดจริงสองรอบ:
+// 23 พ.ย. และ 6 ธ.ค. 2026)
+//
+// 🔴 แช่ที่ฝั่งเทสต์เท่านั้น — app.js และ tools/ ไม่ถูกแตะแม้แต่ไบต์เดียว
+// ไม่ตั้ง QD_PIN_NOW = พฤติกรรมเดิมทุกประการ (ชุดอื่นจึงไม่กระทบ)
+const QD_PIN_NOW = (() => {
+  const raw = process.env.QD_PIN_NOW;
+  if (!raw) return 0;
+  const t = Date.parse(raw);
+  // ดังทันทีถ้าค่าที่ส่งมาอ่านไม่ออก — เงียบแล้วปล่อยผ่านคือการแช่ที่ไม่ได้แช่
+  if (Number.isNaN(t)) throw new Error("QD_PIN_NOW อ่านเป็นวันที่ไม่ได้: " + raw);
+  return t;
+})();
+
+function freezeClock(window, fixedMs) {
+  const RealDate = window.Date;
+  function FrozenDate(...args) {
+    return args.length ? new RealDate(...args) : new RealDate(fixedMs);
+  }
+  FrozenDate.prototype = RealDate.prototype;
+  FrozenDate.now = () => fixedMs;
+  FrozenDate.parse = RealDate.parse.bind(RealDate);
+  FrozenDate.UTC = RealDate.UTC.bind(RealDate);
+  window.Date = FrozenDate;
+}
+
 const DEFAULT_PAGE = "../index.html";
 
 // QD_HTML / QD_HTML_BEFORE let the before/after checks point at another build.
@@ -79,6 +110,7 @@ function loadPage(opts = {}) {
     runScripts: "dangerously",
     url: "http://localhost/",
     beforeParse(window) {
+      if (QD_PIN_NOW) freezeClock(window, QD_PIN_NOW);
       window.__QD_TEST__ = true; // stop the page initialising itself; the suite controls timing
       if (beforeParse) beforeParse(window);
     },

@@ -35,6 +35,13 @@ const ROOT = path.resolve(__dirname, "..");
 const TOOL = path.resolve(ROOT, process.env.QD_EDGE_TOOL || path.join("tools", "edge-share.js"));
 // เพดานเวลาของลูกหนึ่งตัว · รอบปกติใช้ไม่ถึง 10 วินาที ตั้ง 90 ให้เผื่อเครื่องช้า
 const CHILD_TIMEOUT_MS = Number(process.env.QD_CHILD_TIMEOUT_MS || 90000);
+// 🔴 นาฬิกาที่แช่ไว้ — เหตุผลเต็มอยู่หัว tests/_page.js
+// ตั้งก่อน require(TOOL) เพราะ tools/edge-share.js เรียก tests/_page.js ต่อ
+// และส่งต่อถึงลูกที่ spawn ด้วย เพราะ run() คัดลอก process.env ไปทั้งก้อน
+// ⚠️ ถ้าขยับวันนี้ ต้องจับค่า GOLDEN ใหม่ทั้งชุด ไม่ใช่แก้ทีละตัว
+const PIN_NOW = "2026-11-20T12:00:00Z";
+if (!process.env.QD_PIN_NOW) process.env.QD_PIN_NOW = PIN_NOW;
+
 const { countEdge } = require(TOOL);
 
 let checks = 0;
@@ -107,7 +114,7 @@ function closesFor(id, granularity) {
   return out;
 }
 
-const seen = { paths: [], pages: [] };
+const seen = { paths: [], pages: [], starts: [] };
 // สวิตช์จำลอง "เซิร์ฟเวอร์ไม่สนใจการแบ่งหน้า" ซึ่งคือสภาพจริงของบั๊ก 24 พ.ย.
 let ignorePaging = false;
 
@@ -175,6 +182,7 @@ const server = http.createServer(async (req, res) => {
     const b = JSON.parse(await body(req) || "{}");
     const ids = b.p_instrument_ids || [];
     const g = b.p_granularity;
+    seen.starts.push(g + ":" + String(b.p_start_date));
     let rows = [];
     ids.forEach((id) => {
       closesFor(id, g).forEach((p) => {
@@ -258,6 +266,19 @@ async function main() {
     "ต้องมีการขอ **หน้าที่สอง** (offset 4000) จริง — ถ้าไม่มี แปลว่าชุดข้อมูลทดสอบเล็กเกินกว่าจะเดินเส้นทางแบ่งหน้า และบั๊กแบบ 24 พ.ย. จะหลุดอีก");
   ok("เส้นทางเต็ม: ล็อกอิน -> init -> bootDashboard -> runMomentumCalculate -> ตาราง");
 
+  // ---- วันที่เริ่มดึงราคาต้องเป็นค่าคงที่ ----
+  // ด่านนี้อ่านง่ายกว่าทศนิยม 17 หลักข้างล่าง และดังก่อนเสมอถ้านาฬิกาหลุด
+  // ที่มาของตัวเลข: approxStartDateForPeriods() = วันนี้ − ceil((งวด + 10) × วันต่องวด) − 14
+  //   month  69 งวด × 31.5 → 2,503 วัน ก่อน 2026-11-20 = 2020-01-13
+  //   week  286 งวด ×  7.6 → 2,264 วัน ก่อน 2026-11-20 = 2020-09-08
+  //   month:2015-01-01 คือการดึงประวัติเต็มของแท็บ Seasonality ซึ่งมีพื้นชนอยู่แล้ว
+  // ⚠️ ถ้าบรรทัดนี้แดง อย่าจับค่าใหม่มาแปะ — แปลว่านาฬิกาที่แช่ไว้ไม่ทำงาน
+  assert.deepStrictEqual(
+    Array.from(new Set(seen.starts)).sort(),
+    ["month:2015-01-01", "month:2020-01-13", "week:2020-09-08"],
+    "วันที่เริ่มดึงราคาต้องมาจากนาฬิกาที่แช่ไว้ (" + PIN_NOW + ") ไม่ใช่จากวันนี้");
+  ok("วันที่เริ่มดึงราคาคงที่ ไม่ขึ้นกับว่ารันวันไหน");
+
   const json = JSON.parse(out.slice(out.indexOf("\n{") + 1));
   assert.strictEqual(json.rows.length, 4, "ต้องได้ผล 4 ชุด");
 
@@ -302,20 +323,24 @@ async function main() {
   ok("สัดส่วนหารด้วยจำนวนกองที่วาดได้ ไม่ใช่จำนวนกองในรายชื่อ (" + discriminating.length + " ชุดที่แยกสองตัวหารออกจากกันได้)");
 
   // ---- golden pin: ข้อมูลชุดเดิมต้องให้ตัวเลขเดิม ----
-  // จับค่าจาก checkout สะอาดของ main 42f64ef ด้วย QD_CAPTURE=1 (6 ธ.ค. 2026)
-  // ตรวจซ้ำรอบหน้า: node tests/harness_edge_share.js บน checkout สะอาด
-  // ค่าชุดก่อนหน้าอ้างว่าจับจาก app.js md5 3647dd95… แต่ไม่เคยตรงกับโค้ดที่ commit
-  // เลย (แดงตั้งแต่ cecce53 23 พ.ย. ทุกคอมมิต) และไม่ใช่เรื่องรุ่น node:
-  // node 22.11.0 กับ 22.23.4 ให้ค่าเดียวกันทั้งคู่ — น่าจะจับจาก working copy
-  // แล้วแก้โค้ดต่อก่อน commit · เกณฑ์นี้คือ 2 × medianOf(dx) ซึ่งเรียงแล้วหยิบ
-  // ตัวกลาง ค่าจึงกระโดดเท่าช่องว่างระหว่างเพื่อนบ้าน (2.6e-9 ถึง 1.1e-4) ขณะที่
-  // จำนวนเต็มทั้ง 20 ค่าไม่ขยับ — ห้ามจับค่าใหม่จาก working directory
+  // จับด้วย QD_CAPTURE=1 บน checkout สะอาดของ main `ed8917e` (23 ธ.ค. 2026)
+  // โดยนาฬิกาของหน้าเว็บถูกแช่ไว้ที่ PIN_NOW ข้างบน
+  //
+  // 🔴 ค่าชุดนี้ผูกกับ PIN_NOW ไม่ใช่กับวันที่รัน — ก่อน 23 ธ.ค. 2026 ไม่มีการแช่
+  // นาฬิกา ค่าจึงเป็นคำตอบของ "วันที่จับค่า" เท่านั้น แล้วแดงเองในอีกไม่กี่วัน
+  // พิสูจน์แล้วว่าเป็นอย่างนั้นจริง: แช่นาฬิกาที่ 6 ธ.ค. 2026 ได้ค่าชุดก่อนหน้านี้
+  // กลับมาเป๊ะทุกหลัก (week/us_sector rsEdge 0.21799070644331664)
+  //
+  // ⚠️ ขยับ PIN_NOW หรือแก้ข้อมูลสังเคราะห์ด้านบน = จับค่าใหม่ทั้งสี่ชุด
+  // ห้ามแก้ทีละตัวให้ผ่าน · และห้ามจับค่าจาก working directory (เคยพลาดมาแล้ว
+  // 23 พ.ย. — ค่าที่ได้ไม่เคยตรงกับโค้ดที่ commit เลยสักวัน)
   const GOLDEN = {
-    "month/us_sector": { currentEdge: 4, currentCore: 7, historyPoints: 264, historyEdge: 99, nSteps: 253, rsEdge: 0.36936334987433384, momEdge: 0.3671988092069398 },
-    "month/thematic": { currentEdge: 11, currentCore: 19, historyPoints: 720, historyEdge: 246, nSteps: 690, rsEdge: 0.3175221855436945, momEdge: 0.326972544646992 },
-    "week/us_sector": { currentEdge: 3, currentCore: 8, historyPoints: 1133, historyEdge: 85, nSteps: 1122, rsEdge: 0.21799070644331664, momEdge: 0.18502995650180765 },
-    "week/thematic": { currentEdge: 2, currentCore: 28, historyPoints: 3090, historyEdge: 337, nSteps: 3060, rsEdge: 0.18415200361913264, momEdge: 0.18916181849286318 }
+    "month/us_sector": { currentEdge: 4, currentCore: 7, historyPoints: 264, historyEdge: 99, nSteps: 253, rsEdge: 0.3693633606312403, momEdge: 0.36724392520457627 },
+    "month/thematic": { currentEdge: 11, currentCore: 19, historyPoints: 720, historyEdge: 246, nSteps: 690, rsEdge: 0.31752218818570555, momEdge: 0.3269277947615308 },
+    "week/us_sector": { currentEdge: 3, currentCore: 8, historyPoints: 1133, historyEdge: 85, nSteps: 1122, rsEdge: 0.21799860140089322, momEdge: 0.18502078271572486 },
+    "week/thematic": { currentEdge: 2, currentCore: 28, historyPoints: 3090, historyEdge: 337, nSteps: 3060, rsEdge: 0.1841908273735413, momEdge: 0.18915026428011572 }
   };
+
   // QD_CAPTURE=1 พิมพ์ค่าที่วัดได้ให้เอาไปแปะเป็น GOLDEN ชุดใหม่ ตอนที่
   // "ตั้งใจ" เปลี่ยนข้อมูลสังเคราะห์ด้านบน — มันพิมพ์เพิ่ม ไม่ได้ข้ามการตรวจ
   // เพราะด่านที่ปิดตัวเองได้ด้วย environment variable คือด่านที่เขียว

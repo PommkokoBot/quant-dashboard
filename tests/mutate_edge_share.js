@@ -46,11 +46,11 @@ function swap(from, to) {
   fs.writeFileSync(MUTANT, ORIGINAL.replace(from, to));
 }
 
-function runSuite() {
+function runSuite(extraEnv) {
   try {
     execFileSync(process.execPath, [SUITE], {
       cwd: ROOT, stdio: "pipe",
-      env: Object.assign({}, process.env, { QD_EDGE_TOOL: MUTANT_REL })
+      env: Object.assign({}, process.env, { QD_EDGE_TOOL: MUTANT_REL }, extraEnv || {})
     });
     return 0;
   } catch (e) {
@@ -150,10 +150,22 @@ const MUTATIONS = [
 
   { id: "E20", name: "พิมพ์ % ให้กลุ่มเล็กแทนจำนวน",
     why: "ตัวเลข 25.0% ของกลุ่ม 4 กองอ่านเหมือนละเอียดกว่าที่เป็น ซึ่งคือเหตุที่มติ 46 ห้ามพิมพ์",
-    apply: () => swap("  const isSmall = (r) => judgeRow(r).small;", "  const isSmall = () => false;") }
+    apply: () => swap("  const isSmall = (r) => judgeRow(r).small;", "  const isSmall = () => false;") },
+
+  // ----- นาฬิกาที่แช่ไว้ (เพิ่ม 23 ธ.ค. 2026) -----
+  // ค่าที่ตรึงไว้ใน harness ผูกกับ PIN_NOW ตัวเดียว ถ้าวันหนึ่งนาฬิกาหลุดไปใช้
+  // วันจริง ด่านจะเขียวเฉพาะวันที่จับค่า แล้วแดงเองทุกวันหลังจากนั้น — เกิดมาแล้ว
+  // สองรอบ (23 พ.ย. และ 6 ธ.ค. 2026) และทั้งสองรอบไม่มีใครรู้จนผ่านไปเป็นสัปดาห์
+  // ตัวนี้ไม่ได้ดัดแปลงเครื่องมือ แต่เลื่อนนาฬิกาไปคนละวัน ซึ่งพิสูจน์ว่าค่าที่ตรึง
+  // ไว้ผูกกับนาฬิกาจริง ๆ ไม่ใช่เขียวเพราะบังเอิญ
+  // ⚠️ ส่วน "ถอดกลไกแช่ออกทั้งหมด" จับด้วยคำยืนยันวันที่เริ่มดึงราคาในตัว harness เอง
+  { id: "E21", name: "แช่นาฬิกาไว้คนละวันกับที่จับค่า GOLDEN",
+    why: "ถ้าเลื่อนนาฬิกาแล้วด่านยังเขียว แปลว่าค่าที่ตรึงไว้ไม่ได้เฝ้าอะไรเลย",
+    env: { QD_PIN_NOW: "2027-03-15T12:00:00Z" },
+    apply: () => fs.writeFileSync(MUTANT, ORIGINAL) }
 ];
 
-console.log("ตรวจว่า " + SUITE + " แดงได้ — ดัดแปลง tools/edge-share.js " + MUTATIONS.length + " แบบ\n");
+console.log("ตรวจว่า " + SUITE + " แดงได้ — " + MUTATIONS.length + " แบบ (ดัดแปลง tools/edge-share.js ยกเว้น E21 ที่เลื่อนนาฬิกา)\n");
 
 // ก่อนอื่น: สำเนาที่ไม่ได้ดัดแปลงต้องเขียว ไม่งั้นที่เหลือตีความไม่ได้
 fs.writeFileSync(MUTANT, ORIGINAL);
@@ -169,7 +181,7 @@ for (const m of MUTATIONS) {
   let status;
   try {
     m.apply();
-    status = runSuite();
+    status = runSuite(m.env);
   } catch (e) {
     console.log("  " + m.id + "  BROKEN  " + m.name + "  (" + e.message + ")");
     missed++;
