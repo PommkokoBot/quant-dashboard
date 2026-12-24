@@ -34,11 +34,11 @@ GOOD = {"sections": [
          "facts": ["retw.SPY.1w", "ret.SPY.21d"]},
         {"text": "QQQ บวก 2.40% ในรอบ 1 สัปดาห์ ขณะที่รอบ 21 วันยังติดลบ 9.57%",
          "facts": ["retw.QQQ.1w", "ret.QQQ.21d"]}]},
-    {"heading": "กลุ่มตามพฤติกรรม", "sentences": [
+    {"heading": "กลุ่มตามพฤติกรรมราคา", "sentences": [
         {"text": "High Beta 30 กองเฉลี่ยติดลบ 11.02% ในรอบ 21 วัน ขณะที่ Low Beta 18 กองบวก 2.91%",
          "facts": ["beta.high_beta.avg_21d", "beta.high_beta.n",
                    "beta.low_beta.avg_21d", "beta.low_beta.n"]}]},
-    {"heading": "เด่นและแย่", "sentences": [
+    {"heading": "หัวแถวและท้ายแถว", "sentences": [
         {"text": "PAWZ นำที่ 15.92% ในรอบ 21 วัน ส่วน CHAT ติดลบ 22.66%",
          "facts": ["rank.all_top.1", "rank.all_bottom.1"]},
         {"text": "ฝั่ง US sector XLV บวก 10.26% ขณะที่ XLK ติดลบ 14.04%",
@@ -54,7 +54,7 @@ GOOD = {"sections": [
          "facts": ["risk.SPY.atr_pctile_1y"]},
         {"text": "ราคา SPY อยู่ที่ 82.48% ของกรอบ 1 ปี ต่ำกว่าจุดสูงสุดของกรอบ 3.49%",
          "facts": ["risk.SPY.pos_52w", "risk.SPY.pct_from_high"]}]},
-    {"heading": "ความกว้างของตลาดและปฏิทิน", "sentences": [
+    {"heading": "List Breadth & Calendar", "sentences": [
         {"text": "47 จาก 93 กองที่ติดตามอยู่เหนือ SMA200 คิดเป็น 50.54% ลดจาก 51 กองเมื่อ 21 วันก่อน",
          "facts": ["breadth.today.above", "breadth.today.universe",
                    "breadth.today.pct", "breadth.prior_21d.above"]},
@@ -71,7 +71,7 @@ BAD = {"sections": [
          "facts": ["pair.iwm_spy.spread", "pair.iwm_spy.pctile_3y"]},
         {"text": "QQQ นำ SPY อยู่ 6.25 จุด",
          "facts": ["pair.qqq_spy.spread"]}]},
-    {"heading": "เด่นและแย่", "sentences": [
+    {"heading": "หัวแถวและท้ายแถว", "sentences": [
         {"text": "XLV น่าสะสมหลังบวก 10.26% ในรอบ 21 วัน",
          "facts": ["rank.us_sector.XLV"]}]},
 ]}

@@ -40,7 +40,7 @@ FORBIDDEN_TH = [
     # ไหลไปไหน ประโยคแบบ "เงินไหลเข้ากลุ่มปลอดภัย" จึงเป็นการแต่งเรื่อง
     # ที่ไม่มี fact ใดในแผ่นพิสูจน์ได้เลย (หลุดใน draft 14 พ.ย.)
     "ไหลเข้า", "ไหลออก", "เงินทุนไหล", "เม็ดเงิน", "กระแสเงิน", "พักเงิน",
-    "หลบเข้า", "เข้าหลุมหลบภัย", "สินทรัพย์ปลอดภัย",
+    "หลบเข้า", "หลุมหลบภัย", "สินทรัพย์ปลอดภัย",
 
     # ป้ายชื่อกลุ่มที่เราไม่ได้คำนวณ: เราจัดกลุ่มด้วย beta กับสหสัมพันธ์
     # ไม่ได้จัดด้วยลักษณะธุรกิจ จะเรียก Defensive หรือ Cyclical ไม่ได้
@@ -55,6 +55,14 @@ FORBIDDEN_TH = [
 FORBIDDEN_EN = [
     "buy", "sell", "accumulate", "undervalued", "overvalued",
     "overweight", "underweight", "recommend", "target price",
+
+    # 7 ธ.ค. 2026: ตัวอย่างบทสรุปที่เขียนโดย LLM อีกตัวเดินผ่านด่านนี้ได้
+    # ทั้งที่อ้างการไหลของเงินและแปะป้ายลักษณะธุรกิจ เพราะเขียนเป็นอังกฤษ
+    # ฝั่งไทยห้ามไว้ครบแต่ฝั่งอังกฤษมีแค่คำสั่งซื้อขาย · ข้อห้ามเป็นเรื่อง
+    # ของสิ่งที่เราไม่มีข้อมูล ไม่ใช่เรื่องของภาษาที่ใช้เขียน
+    "defensive", "cyclical", "safe haven", "flight to quality",
+    "risk-off", "risk off", "risk-on", "risk on",
+    "inflow", "outflow", "fund flow", "money flow",
 ]
 
 # บทสรุปถูกอ่านคนละวันกับวันที่ของข้อมูล และคิวของ GitHub ทำให้เวลาเผยแพร่
@@ -84,6 +92,31 @@ DIVERGE_WORDS = ["สวนทาง", "ขัดแย้งกัน", "ไป
 # แข็งแกร่ง = ราคาอยู่ช่วงบนของกรอบ 1 ปี · ขยายตัวชัด = ATR อยู่ปลายบนของกรอบ 1 ปี
 STRONG_WORDS = ["แข็งแกร่ง"]
 EXPAND_WORDS = ["ขยายตัวชัด"]
+
+# รูปที่โมเดลเติมคำสร้อยท้ายคำอนุญาต · 6 ธ.ค. 2026 บทสรุปของ 4 ธ.ค. ถูกกัก
+# ทั้งฉบับเพราะเขียน "ขยายตัวชัดเจน" ซึ่งคร่อม `ขยายตัวชัด` ที่อนุญาต (และมี
+# ATR เปอร์เซ็นไทล์ 97.22 รองรับตามเกณฑ์) กับ `ชัดเจน` ที่ห้าม พร้อมกัน
+# ⚠️ ขอบคำแบบ \b ใช้กับภาษาไทยไม่ได้เพราะไม่มีช่องว่างระหว่างคำ และถ้าปล่อย
+# ให้ "ชัดเจน" ผ่านเมื่อมีอะไรนำหน้า "แนวโน้มชัดเจน" ก็จะผ่านไปด้วย ซึ่งผิด
+# วิธีที่ใช้จึงเป็น "บัญชีอนุญาตมาก่อน": ตัดช่วงที่เป็นคำมีเงื่อนไขออกก่อน
+# แล้วจึงไล่บัญชีคำห้ามกับส่วนที่เหลือ · เกณฑ์ของคำเหล่านี้ยังถูกบังคับอยู่
+# ที่ด่าน 4 เหมือนเดิม ด่าน 3 ไม่ได้ปล่อยผ่านให้ใคร
+#
+# ⚠️ การตัด "ขยายตัวชัด" ครอบคำสร้อยทุกแบบอยู่แล้ว เพราะตัดฐานออกไปแล้ว
+# เหลือ "เจน" ซึ่งไม่ตรงกับคำห้ามใด ไม่ต้องมีรายการรูปที่เติมคำสร้อยแยก
+# (ลองใส่ไว้แล้วในรอบ 7 ธ.ค. 2026 · mutation พิสูจน์ว่ามันไม่ได้ทำงานเลย
+#  ตัวทุบที่ลบรายการนั้นออกไม่ทำให้ชุดเทสต์แดง จึงถอดทั้งรายการและตัวทุบ)
+
+# C1 (7 ธ.ค. 2026): คำเปรียบเทียบที่คู่ค่าของมันเท่ากัน ไม่ได้เปรียบเทียบอะไร
+COMPARATIVE_WORDS = ["สูงกว่า", "ต่ำกว่า", "มากกว่า", "น้อยกว่า",
+                     "ดีกว่า", "แย่กว่า", "เหนือกว่า", "ด้อยกว่า"]
+
+# B3: ตัวเลข breadth.* เป็นสัดส่วนในลิสต์ที่เราเลือกเอง ไม่ใช่ของตลาด
+# กติกาข้อ 16 ของ prompt ห้ามตั้งประธานเป็น "ตลาด" มาตั้งแต่ v2.6 แต่ไม่มี
+# ด่านบังคับ · ห้ามเฉพาะประโยคที่อ้าง breadth.* เพราะคำว่า "ตลาด" ยังถูกต้อง
+# ที่อื่น เช่น "ตลาดเกิดใหม่" ซึ่งเป็นชื่อสินทรัพย์ของ EEM และ
+# "วันที่ตลาดสหรัฐปิดทำการ" ซึ่งเป็นข้อเท็จจริงของปฏิทิน
+MARKET_WORD = "ตลาด"
 
 EXTREME_PCTILE = 95.0
 SUPERLATIVE_PCTILE = 99.0
@@ -286,6 +319,24 @@ def _matches(n: float, v: float) -> bool:
     return abs(round(v, decimals) - n) < 1e-9
 
 
+def _conditional_phrases() -> list[str]:
+    """คำมีเงื่อนไขทุกคำ เรียงยาวไปสั้น เพื่อให้ตัดรูปที่ยาวกว่าออกก่อน"""
+    words = (EXTREME_WORDS + SUPERLATIVE_WORDS + LEADER_WORDS + WIDE_WORDS
+             + VOLUME_WORDS + FRAGILE_WORDS + DIVERGE_WORDS + STRONG_WORDS
+             + EXPAND_WORDS)
+    return sorted(set(words), key=len, reverse=True)
+
+
+CONDITIONAL_PHRASES = _conditional_phrases()
+
+
+def _mask_conditional(text: str) -> str:
+    """ตัดช่วงที่เป็นคำมีเงื่อนไขออก ก่อนไล่บัญชีคำห้าม (ดู EXPAND_SUFFIXED)"""
+    for w in CONDITIONAL_PHRASES:
+        text = text.replace(w, " ")
+    return text
+
+
 def _sentences(response: dict):
     for si, section in enumerate(response.get("sections") or [], start=1):
         heading = str(section.get("heading", f"ส่วนที่ {si}"))
@@ -370,9 +421,10 @@ def gate3_language(response: dict) -> list[Finding]:
     out: list[Finding] = []
     for where, sentence in _sentences(response):
         text = str(sentence.get("text", ""))
+        scan = _mask_conditional(text)
         low = text.lower()
         for w in FORBIDDEN_TH:
-            if w in text:
+            if w in scan:
                 out.append(Finding(3, "advice", where, f'ใช้คำว่า "{w}" ซึ่งเข้าข่ายคำแนะนำ'))
         for w in FORBIDDEN_EN:
             if re.search(r"\b" + re.escape(w) + r"\b", low):
@@ -381,6 +433,14 @@ def gate3_language(response: dict) -> list[Finding]:
             if w in text:
                 out.append(Finding(3, "vague_time", where,
                                    f'ใช้คำว่า "{w}" ต้องระบุวันที่จริงแทน'))
+        if MARKET_WORD in text and any(
+                str(fid).startswith("breadth.") for fid in (sentence.get("facts") or [])):
+            out.append(Finding(
+                3, "market_subject", where,
+                f'ประโยคที่อ้าง breadth.* ใช้คำว่า "{MARKET_WORD}" ไม่ได้ '
+                "เพราะเป็นสัดส่วนในลิสต์ที่เราเลือกเอง "
+                "ให้ใช้ประธานที่วัดได้จริง เช่น สัดส่วนกองที่อยู่เหนือ SMA200"))
+
         for code in RAW_CODES:
             if code in text:
                 out.append(Finding(3, "raw_code", where,
@@ -551,6 +611,29 @@ def gate4_adjectives(response: dict, sel: Selection) -> list[Finding]:
                     4, "unbacked_adjective", where,
                     f'ใช้คำว่า "{w}" ต้องอ้างเปอร์เซ็นไทล์ของ ATR ในกรอบ 1 ปีที่ถึง '
                     f"{EXPAND_ATR_PCTILE:g} ขึ้นไป (ที่อ้างมา: {atr or 'ไม่มี'})"))
+
+        # C1: คำเปรียบเทียบต้องมีอะไรที่ต่างกันจริงให้เปรียบ
+        #
+        # จัดกลุ่ม fact ที่ประโยคอ้างตามหน่วย แล้วถามว่ามีกลุ่มไหนที่ค่าต่างกัน
+        # ไหม · ถ้ามี คำเปรียบเทียบมีที่ให้เกาะ ไม่ต้องกัก — กฎนี้สำคัญเพราะ
+        # ประโยคฤดูกาลอ้างทั้งสัดส่วนปิดบวกและค่าเฉลี่ยในประโยคเดียว ของจริง
+        # เมื่อ 4 ธ.ค. 2026 มีค่าเฉลี่ยเท่ากันพอดี (+0.29% ทั้งคู่) ขณะที่
+        # สัดส่วนต่างกันจริง (80.00% กับ 58.90%) และคำว่า "สูงกว่า" เกาะกับ
+        # สัดส่วน ประโยคนั้นจึงถูก ไม่ใช่ของที่ควรกัก
+        if any(w in text for w in COMPARATIVE_WORDS):
+            groups: dict[str, list[float]] = {}
+            for f in cited:
+                if f.value is not None and f.unit:
+                    groups.setdefault(f.unit, []).append(f.value)
+            pairs = {u: v for u, v in groups.items() if len(v) >= 2}
+            if pairs and not any(len({round(x, 10) for x in v}) >= 2
+                                 for v in pairs.values()):
+                flat = sorted({round(x, 10) for v in pairs.values() for x in v})
+                out.append(Finding(
+                    4, "equal_values", where,
+                    "ใช้คำเปรียบเทียบ แต่ค่าที่ประโยคนี้อ้างเท่ากันทุกคู่ "
+                    f"({', '.join(f'{x:g}' for x in flat)}) "
+                    "จึงไม่มีอะไรต่างกันให้เปรียบ — ให้เขียนว่าไม่ต่างจากค่าปกติ"))
 
         # สวนทาง: ต้องมีตัวเลขสองตัวที่เครื่องหมายต่างกันจริง
         for w in DIVERGE_WORDS:

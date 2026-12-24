@@ -72,8 +72,8 @@ MUTATIONS = [
      "the brief could say \"today\" to someone reading it two days later"),
 
     ("M11", "scripts/brief_prompt.py", "prompt edited without a version bump",
-     "คุณเขียนสรุปภาวะตลาด ETF รายสัปดาห์",
-     "คุณเขียนสรุปภาวะตลาด ETF รายวัน",
+     "ว่าสัปดาห์ที่ปิดไปแล้ว ตัวเลขแสดงอะไร",
+     "ว่าสัปดาห์ที่กำลังเดินอยู่ ตัวเลขแสดงอะไร",
      "two briefs would claim the same prompt_version with different rules behind them"),
 
     ("M12", "scripts/brief.py", "thinking level the model rejects",
@@ -359,7 +359,7 @@ MUTATIONS = [
     # ⚠️ mutant นี้ตรึงสตริงเวอร์ชันไว้ ทุกครั้งที่ขยับ PROMPT_VERSION ต้องแก้
     # สองค่านี้ตามด้วย ไม่งั้นมันจะ "หาเป้าไม่เจอ" แล้วนับเป็นตัวที่รอด
     ("M69", "scripts/brief_prompt.py", "the new rule added without a version bump",
-     'PROMPT_VERSION = "v2.6"', 'PROMPT_VERSION = "v2.5"',
+     'PROMPT_VERSION = "v2.7"', 'PROMPT_VERSION = "v2.6"',
      "briefs written under the new rules would claim the older prompt"),
 
     # ---- รอบ B2b-1.1 · prompt บอกให้เลือก + วิธีเรียงลำดับ ----------------
@@ -388,6 +388,24 @@ MUTATIONS = [
      "    กติกานี้ใช้กับทุกประโยคที่มีตัวเลขฤดูกาล ไม่ใช่เฉพาะประโยคแรกของหัวข้อ\n",
      "",
      "the model would cite the baseline once and have the rest of the section held"),
+
+    # ---- รอบคุณภาพบทสรุป · 7 ธ.ค. 2026 (v2.7) ---------------------------
+    ("M89", "scripts/brief_gates.py", "the banned list reads the raw sentence again",
+     "            if w in scan:", "            if w in text:",
+     'an allowed phrase with a Thai suffix ("ขยายตัวชัดเจน") would hold the whole brief again'),
+
+    ("M91", "scripts/brief_gates.py", "the market-subject check stops finding breadth sentences",
+     'str(fid).startswith("breadth.") for fid in (sentence.get("facts") or [])',
+     'str(fid).startswith("nothing.") for fid in (sentence.get("facts") or [])',
+     'our own 93-fund list would be called "the market" on a public page'),
+
+    ("M92", "scripts/brief_gates.py", "the equal-values check disabled",
+     "            if pairs and not any(", "            if False and pairs and not any(",
+     "a comparison would be claimed between two numbers that are the same"),
+
+    ("M93", "scripts/brief_gates.py", "english business labels allowed back in",
+     '    "defensive", "cyclical", "safe haven", "flight to quality",\n', "",
+     "the flow and sector-type claims we ban in Thai would pass in English"),
 
     ("M53", "scripts/brief_gates.py", "the current value may come from any sentence",
      '            now = _value_in(cited, "breadth.today.pct")',
