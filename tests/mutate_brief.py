@@ -240,7 +240,7 @@ MUTATIONS = [
      "last week's numbers would be published as this week's summary"),
 
     ("M43", "scripts/brief.py", "every refusal treated as by design",
-     'BY_DESIGN_PREFIXES = ("ข้อมูลไม่ครบ", "ยังไม่ถึงเวลา")',
+     'BY_DESIGN_PREFIXES = ("ข้อมูลไม่ครบ", "ยังไม่ถึงเวลา", "ราคายังไม่นิ่ง")',
      'BY_DESIGN_PREFIXES = ("",)',
      "a database that stopped working would report a green job every morning"),
 
@@ -501,7 +501,9 @@ def run_suite(cwd: Path) -> int:
 def main() -> int:
     tmp = Path(tempfile.mkdtemp(prefix="qd-brief-mutate-"))
     try:
-        for d in ("scripts", "tests"):
+        # sql/ ด้วย: tests/test_n1_settle.py อ่านไฟล์ SQL เพื่อตรวจว่ากติกาเวลานิ่ง
+        # ในสองภาษาตรงกัน (รอบ N1) · ไม่มีโฟลเดอร์นี้ baseline จะแดงตั้งแต่ต้น
+        for d in ("scripts", "tests", "sql"):
             shutil.copytree(ROOT / d, tmp / d)
         # ไฟล์ workflow ถูกล็อกด้วย tests/test_workflows.py จึงต้องมาอยู่ใน
         # สำเนาด้วย ไม่งั้น mutation ของมันจะรายงานว่า BROKEN

@@ -136,8 +136,8 @@ MUTATIONS = [
         "M18 unreadable settings are silent",
         "the day the code ships before the .sql file is run, or the RPC "
         "loses its grant, the gate would quietly stop checking anything",
-        '    if rows is None:\n        return [Finding(',
-        '    if rows is None:\n        return []\n        return [Finding(',
+        '    if rows is None:\n        return [Finding(\n            ALERT, "fn_settings_unreadable",',
+        '    if rows is None:\n        return []\n        return [Finding(\n            ALERT, "fn_settings_unreadable",',
     ),
     (
         "M19 a vanished function is ignored",
@@ -177,6 +177,55 @@ MUTATIONS = [
         "the daily line would say timeout 2/2 on the morning the timeout is gone",
         "                 if fn in have and set(needed) <= have[fn])",
         "                 if fn in have)",
+    ),
+    # --- 25 ธ.ค. · รอบ N1 · ตาข่ายจับแผ่น fact ที่ผิด ---
+    (
+        "M25 facts_drift threshold 1",
+        "IEF on its ex-dividend day would page every month-start for a sheet that is fine",
+        "FACTS_DRIFT_MIN_TICKERS = 3",
+        "FACTS_DRIFT_MIN_TICKERS = 1",
+    ),
+    (
+        "M26 facts_drift threshold 99",
+        "a sheet with 74 of 93 funds wrong (11 Dec 2026) would pass in silence",
+        "FACTS_DRIFT_MIN_TICKERS = 3",
+        "FACTS_DRIFT_MIN_TICKERS = 99",
+    ),
+    (
+        "M27 facts_drift unreadable is silent",
+        "a missing RPC would look exactly like a clean morning",
+        "    if rows is None:\n        return [Finding(\n            ALERT, \"facts_drift_unreadable\",",
+        "    if rows is None:\n        return []\n        return [Finding(\n            ALERT, \"facts_drift_unreadable\",",
+    ),
+    (
+        "M28 facts_drift not wired",
+        "the check would exist and never run",
+        "    findings += check_facts_drift(snapshot.facts_drift)\n",
+        "",
+    ),
+    (
+        "M29 facts_drift reads too few sheets",
+        "the RPC would be asked for a different window than the one this file documents",
+        "FACTS_DRIFT_SHEETS = 5",
+        "FACTS_DRIFT_SHEETS = 1",
+    ),
+    (
+        "M30 facts_drift tolerance loosened",
+        "a 1-point error in a published brief would no longer count as drift",
+        "FACTS_DRIFT_TOL_PP = 0.05",
+        "FACTS_DRIFT_TOL_PP = 5.0",
+    ),
+    (
+        "M31 reader swallows into empty list",
+        "an RPC error would read as five clean sheets instead of an alert",
+        "        print(f\"facts_drift unreadable: {exc}\", file=sys.stderr)\n        return None",
+        "        print(f\"facts_drift unreadable: {exc}\", file=sys.stderr)\n        return []",
+    ),
+    (
+        "M32 heartbeat hides drifted sheets",
+        "the daily line would say 5/5 on a morning with a bad sheet",
+        "        sheets = f\"แผ่นตรงราคา {n - len(drifted_sheets(snapshot.facts_drift))}/{n}\"",
+        "        sheets = f\"แผ่นตรงราคา {n}/{n}\"",
     ),
 ]
 

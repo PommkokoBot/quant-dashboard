@@ -35,7 +35,8 @@ import argparse
 import os
 import sys
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, time as dtime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import yfinance as yf
@@ -51,6 +52,21 @@ RETRY_BACKOFF_SECONDS = 5
 # returns whatever history actually exists from this date forward -- so full-history mode
 # uses a fixed early start date instead of period="max", uniformly for every ticker type.
 FULL_HISTORY_START = "1990-01-01"
+
+# When a day's bar may be written (round N1, 2026-12-25)
+# ------------------------------------------------------
+# A bar for day D is "settled" once it is fetched at least SETTLE_BUFFER_HOURS
+# after the 16:00 New York close of D. Before that Yahoo hands back the session
+# in progress (or, once, three hours after the close, numbers that were still
+# wrong), and an unsettled bar written here was frozen into six fact sheets
+# between 30 Nov and 15 Dec 2026. Unsettled bars are dropped before anything is
+# written; the next run picks the day up, because every run re-fetches 10 days.
+# ⚠️ The same rule lives in SQL as public.price_settle_time() (the fact-sheet
+#    builder refuses unsettled days). tests/test_n1_settle.py fails if the two
+#    copies disagree -- change both or neither (claude/lessons.md ข้อ 5).
+SETTLE_TZ = "America/New_York"
+SETTLE_CLOSE = dtime(16, 0)
+SETTLE_BUFFER_HOURS = 6
 
 # Alert thresholds (agreed 2026-09-15)
 ERROR_STREAK_DAYS = 3
@@ -164,7 +180,32 @@ def format_health_issue(row) -> str:
     return f"{row.get('ticker')}: {row.get('issue')} {d}"
 
 
-def fetch_yf_history(ticker: str, start: str | None, full_history: bool) -> pd.DataFrame:
+def settle_time(day: date) -> datetime:
+    """When the close of `day` counts as final: 16:00 New York + SETTLE_BUFFER_HOURS, in UTC."""
+    local = datetime.combine(day, SETTLE_CLOSE, tzinfo=ZoneInfo(SETTLE_TZ))
+    return (local + timedelta(hours=SETTLE_BUFFER_HOURS)).astimezone(timezone.utc)
+
+
+def _row_date(idx) -> date:
+    return idx.date() if hasattr(idx, "date") else date.fromisoformat(str(idx)[:10])
+
+
+def drop_unsettled(df: pd.DataFrame, now: datetime) -> tuple[pd.DataFrame, list[str]]:
+    """Removes rows whose day has not settled yet at `now`. Returns (kept, dropped dates)."""
+    if df is None or df.empty:
+        return df, []
+    keep = [settle_time(_row_date(i)) <= now for i in df.index]
+    dropped = [_row_date(i).isoformat() for i, k in zip(df.index, keep) if not k]
+    return df[keep], dropped
+
+
+def fetch_yf_history(ticker: str, start: str | None, full_history: bool,
+                     now: datetime | None = None) -> pd.DataFrame:
+    """Downloads from Yahoo and returns only settled bars (see SETTLE_*).
+
+    Dropping here rather than in run() covers every caller, including
+    ticker_change.py, which writes the same table.
+    """
     last_err = None
     effective_start = FULL_HISTORY_START if full_history else start
     for attempt in range(1, RETRY_ATTEMPTS + 1):
@@ -173,6 +214,10 @@ def fetch_yf_history(ticker: str, start: str | None, full_history: bool) -> pd.D
             # yfinance >= 0.2 returns a MultiIndex column frame even for a single ticker
             if isinstance(df.columns, pd.MultiIndex):
                 df.columns = df.columns.get_level_values(0)
+            df, dropped = drop_unsettled(df, now or datetime.now(timezone.utc))
+            if dropped:
+                print(f"[unsettled] {ticker}: not writing {', '.join(dropped)} yet "
+                      f"(settles {settle_time(date.fromisoformat(dropped[0])):%Y-%m-%d %H:%M} UTC)")
             return df
         except Exception as e:  # noqa: BLE001 - yfinance raises a mix of exception types
             last_err = e
@@ -181,9 +226,15 @@ def fetch_yf_history(ticker: str, start: str | None, full_history: bool) -> pd.D
     raise RuntimeError(f"yfinance fetch failed for {ticker} after {RETRY_ATTEMPTS} attempts: {last_err}")
 
 
-def build_rows_and_flags(instrument_id: int, df: pd.DataFrame, prior_close: float | None):
+def build_rows_and_flags(instrument_id: int, df: pd.DataFrame, prior_close: float | None,
+                         fetched_at: datetime | None = None):
     """Turns a yfinance dataframe into ohlcv_daily rows, and returns any
-    daily moves that exceed SANITY_MOVE_THRESHOLD for fetch_log."""
+    daily moves that exceed SANITY_MOVE_THRESHOLD for fetch_log.
+
+    Every row carries `fetched_at` (round N1): the fact-sheet builder only
+    trusts a day whose bars were all fetched after that day settled.
+    """
+    stamp = (fetched_at or datetime.now(timezone.utc)).isoformat()
     rows = []
     flags = []
     prev = prior_close
@@ -203,6 +254,7 @@ def build_rows_and_flags(instrument_id: int, df: pd.DataFrame, prior_close: floa
                 "close": _clean(close),
                 "adj_close": float(adj_close),
                 "volume": _clean_int(r.get("Volume")),
+                "fetched_at": stamp,
             }
         )
         if prev is not None and prev != 0:

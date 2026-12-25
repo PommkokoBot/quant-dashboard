@@ -19,6 +19,7 @@ on:
       - "tests/mutate_*.py"
       - "requirements.txt"
       - "requirements-dev.txt"
+      - "sql/**"          # tests/test_n1_settle.py อ่านไฟล์ SQL (กติกาเวลานิ่งสองภาษา)
       - ".github/workflows/python-tests.yml"
   pull_request:
     branches: [main]
@@ -47,3 +48,6 @@ jobs:
 
       - name: The brief's gates can go red
         run: python tests/mutate_brief.py
+
+      - name: The N1 settle rule can go red
+        run: python tests/mutate_n1.py
