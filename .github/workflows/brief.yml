@@ -24,9 +24,13 @@ on:
           - no-write   # ยิง API จริง รันด่านครบ พิมพ์ผล ไม่เขียน DB ไม่ส่ง Telegram
           - full       # ครบวงจร
       force:
-        description: "สร้างใหม่แม้วันนั้นมีบทสรุปที่เผยแพร่แล้ว"
+        description: "สร้างใหม่แม้วันนั้นมีบทสรุปที่เผยแพร่แล้ว (ฉบับที่ตกด่านจะไม่ทับฉบับที่เผยแพร่)"
         type: boolean
         default: false
+      trade_date:
+        description: "วันข้อมูล YYYY-MM-DD · เว้นว่าง = วันล่าสุด (รอบ N1: ใช้รันฉบับ 11 ธ.ค. ใหม่)"
+        type: string
+        default: ""
 
 jobs:
   brief:
@@ -52,6 +56,8 @@ jobs:
           GEMINI_THINKING_LEVEL: ${{ secrets.GEMINI_THINKING_LEVEL }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # ผ่านตัวแปรแวดล้อม ไม่แทรก ${{ }} ลงสคริปต์ตรง ๆ — ค่าที่พิมพ์ในช่องจะไม่ถูกรันเป็นคำสั่ง
+          TRADE_DATE: ${{ inputs.trade_date }}
         run: |
           FLAGS=""
           case "${{ inputs.mode }}" in
@@ -60,5 +66,6 @@ jobs:
             no-write) FLAGS="--no-write" ;;
           esac
           if [ "${{ inputs.force }}" = "true" ]; then FLAGS="$FLAGS --force"; fi
+          if [ -n "$TRADE_DATE" ]; then FLAGS="$FLAGS --trade-date $TRADE_DATE"; fi
           echo "โหมด: ${{ inputs.mode }}  (flags: ${FLAGS:-ไม่มี})"
           python scripts/brief.py $FLAGS

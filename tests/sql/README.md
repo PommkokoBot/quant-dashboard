@@ -14,12 +14,14 @@ export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGPASSWORD=...
 bash ./tests/sql/run_suite.sh membership_history     # สร้างฐาน → fixture → ไฟล์จริง → assert
 bash ./tests/sql/run_suite.sh brief_revision
 bash ./tests/sql/run_suite.sh watchdog_1b
+bash ./tests/sql/run_suite.sh n1_settle
 
 QD_RUN_TWICE=1 bash ./tests/sql/run_suite.sh membership_history   # พิสูจน์ว่ารันไฟล์ซ้ำแล้วไม่เปลี่ยนอะไร
 
 python3 tests/sql/mutate.py membership_history  # พิสูจน์ว่าชุดเทสต์ "แดงได้"
 python3 tests/sql/mutate.py brief_revision
 python3 tests/sql/mutate.py watchdog_1b
+python3 tests/sql/mutate.py n1_settle
 ```
 
 ทุกที่เรียกผ่าน `bash` โดยตั้งใจ เพราะไฟล์ชุดนี้เดินทางผ่าน zip บน Windows ซึ่งไม่เก็บบิต executable
@@ -34,6 +36,7 @@ python3 tests/sql/mutate.py watchdog_1b
 | `membership_history` | `sql/2026-11-17_membership_history.sql` | 37 (T1-T10) | 9 |
 | `brief_revision` | `sql/2026-11-17_brief_revision.sql` | 20 กลุ่ม (T1-T10) | 10 |
 | `watchdog_1b` | `sql/2026-12-25_watchdog_1b.sql` | 12 กลุ่ม (T1-T11 + T11b) | 12 |
+| `n1_settle` | `sql/2026-12-25_n1_settled_prices.sql` | 19 กลุ่ม (T1-T18 + T4b) | 24 |
 
 ไฟล์ที่ชุดหนึ่งจะทดสอบ เขียนไว้ในไฟล์ `target` ของชุดนั้น เป็น path นับจากรากของ repo
 ตัวขับมิวแทนต์อ่านจากไฟล์เดียวกัน **จึงทุบไฟล์ตัวเดียวกับที่ CI เอาไปรันเสมอ**

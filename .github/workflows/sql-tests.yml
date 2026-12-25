@@ -77,6 +77,9 @@ jobs:
       - name: watchdog_1b — the file installs and the assertions hold
         run: bash ./tests/sql/run_suite.sh watchdog_1b
 
+      - name: n1_settle — the file installs and the assertions hold
+        run: bash ./tests/sql/run_suite.sh n1_settle
+
       # Re-running a delivered file must change nothing. Every file in sql/ is
       # pasted by hand, so "I may have run this already" is a normal state, not
       # an edge case.
@@ -95,6 +98,11 @@ jobs:
           QD_RUN_TWICE: "1"
         run: bash ./tests/sql/run_suite.sh watchdog_1b
 
+      - name: n1_settle — running the file twice changes nothing
+        env:
+          QD_RUN_TWICE: "1"
+        run: bash ./tests/sql/run_suite.sh n1_settle
+
       - name: The membership_history suite can go red
         run: python3 tests/sql/mutate.py membership_history
 
@@ -103,3 +111,6 @@ jobs:
 
       - name: The watchdog_1b suite can go red
         run: python3 tests/sql/mutate.py watchdog_1b
+
+      - name: The n1_settle suite can go red
+        run: python3 tests/sql/mutate.py n1_settle

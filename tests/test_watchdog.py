@@ -92,6 +92,19 @@ def function_settings_rows(**overrides) -> list[dict]:
     return [{"fn": fn, "settings": st} for fn, st in rows.items() if st is not None]
 
 
+def facts_drift_rows(**drift) -> list[dict]:
+    """แถวของ facts_drift(5, 0.05) ตามรูปที่ PostgREST คืน · ค่าตั้งต้น = 5 แผ่นที่ตรงราคา
+    drift={"2026-11-05": 74} ทำให้แผ่นวันนั้นต่าง 74 กอง"""
+    days = ["2026-11-06", "2026-11-05", "2026-11-04", "2026-11-03", "2026-11-02"]
+    rows = []
+    for d in days:
+        n = drift.get(d, 0)
+        rows.append({"trade_date": d, "n_compared": 93, "n_drift": n,
+                     "max_diff_pp": 1.12 if n else 0.0, "worst_ticker": "VNQ",
+                     "worst_frozen": -1.23 if n else -1.84, "worst_now": -1.84})
+    return rows
+
+
 def healthy_snapshot() -> wd.Snapshot:
     return wd.Snapshot(
         as_of=AS_OF,
@@ -108,6 +121,7 @@ def healthy_snapshot() -> wd.Snapshot:
         membership_last=TODAY,
         fetch_last_at=datetime(2026, 11, 9, 4, 30, tzinfo=timezone.utc),
         function_settings=function_settings_rows(),
+        facts_drift=facts_drift_rows(),
     )
 
 
@@ -622,6 +636,7 @@ def test_heartbeat_carries_the_pipeline_numbers_every_day():
     assert f"สมาชิก {thai_day(TODAY)}" in message
     assert "ดึงล่าสุด 4 ชม.ก่อน" in message
     assert "timeout 2/2" in message
+    assert "แผ่นตรงราคา 5/5" in message
     assert "\n" not in message          # Peat เคาะ 25 ธ.ค.: ยังเป็นบรรทัดเดียว
 
 
@@ -637,7 +652,9 @@ def test_pipeline_summary_never_invents_a_number():
     snap.membership_last = None
     snap.fetch_last_at = None
     snap.function_settings = None
-    assert wd.pipeline_summary(snap, NOW) == "บทสรุป — · สมาชิก — · ดึงล่าสุด — · timeout —"
+    snap.facts_drift = None
+    assert wd.pipeline_summary(snap, NOW) == (
+        "บทสรุป — · สมาชิก — · ดึงล่าสุด — · timeout — · แผ่นตรงราคา —")
 
 
 class _Result:
@@ -672,3 +689,83 @@ def test_read_function_settings_keeps_the_rows_when_the_rpc_answers():
 
 def test_read_function_settings_treats_a_null_body_as_an_empty_list():
     assert wd.read_function_settings(_RpcOnly(None)) == []
+
+
+# --------------------------------------------------------------------------
+# facts_drift — ตาข่ายจับแผ่น fact ที่ผิด (รอบ N1 · 25 ธ.ค. 2026)
+# --------------------------------------------------------------------------
+
+def test_facts_drift_quiet_when_every_sheet_matches_the_prices():
+    assert wd.check_facts_drift(facts_drift_rows()) == []
+
+
+def test_facts_drift_alerts_on_a_sheet_built_from_unsettled_prices():
+    # ตัวเลขจริงของแผ่น 11 ธ.ค. 2026: 74 จาก 93 กองต่างเกิน 0.05 จุด
+    findings = wd.check_facts_drift(facts_drift_rows(**{"2026-11-05": 74}))
+    assert [f.code for f in findings] == ["facts_drift"]
+    assert findings[0].level == wd.ALERT
+    text = findings[0].text
+    assert "ต่าง 74/93 กอง" in text
+    assert thai_day(date(2026, 11, 5)) in text
+    assert "VNQ ในแผ่น -1.23% ราคาจริง -1.84%" in text
+
+
+def test_facts_drift_threshold_is_three_tickers_not_one():
+    # IEF วันขึ้น XD คลาดได้ทีละกอง — ไม่ใช่แผ่นที่ผิด
+    assert wd.check_facts_drift(facts_drift_rows(**{"2026-11-02": 2})) == []
+    assert [f.code for f in wd.check_facts_drift(facts_drift_rows(**{"2026-11-02": 3}))] == ["facts_drift"]
+
+
+def test_facts_drift_lists_every_bad_sheet_in_one_alert_oldest_first():
+    findings = wd.check_facts_drift(facts_drift_rows(**{"2026-11-06": 17, "2026-11-03": 85}))
+    assert len(findings) == 1
+    text = findings[0].text
+    assert text.index(thai_day(date(2026, 11, 3))) < text.index(thai_day(date(2026, 11, 6)))
+    assert "17/93" in text and "85/93" in text
+
+
+def test_facts_drift_unreadable_is_an_alert_not_silence():
+    findings = wd.check_facts_drift(None)
+    assert [f.code for f in findings] == ["facts_drift_unreadable"]
+    assert findings[0].level == wd.ALERT
+
+
+def test_facts_drift_is_wired_into_the_daily_findings():
+    snap = healthy_snapshot()
+    snap.facts_drift = facts_drift_rows(**{"2026-11-05": 74})
+    assert "facts_drift" in [f.code for f in wd.build_findings(snap, TODAY, NOW)]
+
+
+def test_heartbeat_counts_drifted_sheets():
+    snap = healthy_snapshot()
+    snap.facts_drift = facts_drift_rows(**{"2026-11-05": 74, "2026-11-04": 2})
+    assert "แผ่นตรงราคา 4/5" in wd.pipeline_summary(snap, NOW)
+
+
+class _DriftRpc:
+    def __init__(self, behaviour):
+        self.behaviour = behaviour
+        self.calls = []
+
+    def rpc(self, name, params):
+        self.calls.append((name, params))
+        if isinstance(self.behaviour, Exception):
+            raise self.behaviour
+        return self
+
+    def execute(self):
+        return _Result(self.behaviour)
+
+
+def test_read_facts_drift_passes_the_thresholds_from_this_file():
+    client = _DriftRpc(facts_drift_rows())
+    assert wd.read_facts_drift(client) == facts_drift_rows()
+    assert client.calls == [("facts_drift", {"p_sheets": 5, "p_tol_pp": 0.05})]
+
+
+def test_read_facts_drift_turns_an_error_into_unreadable():
+    assert wd.read_facts_drift(_DriftRpc(RuntimeError("function does not exist"))) is None
+
+
+def test_read_facts_drift_null_body_is_an_empty_list():
+    assert wd.read_facts_drift(_DriftRpc(None)) == []

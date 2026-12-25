@@ -27,6 +27,9 @@ Usage:
   python scripts/brief.py --no-write    call the model and the gates, print, stop
   python scripts/brief.py               the whole thing
   python scripts/brief.py --force       rebuild even if the day already has one
+                                        (a held result never replaces a published one)
+  python scripts/brief.py --trade-date 2026-12-11 --force
+                                        rebuild the brief of that data day
   python scripts/brief.py --weekly-only  write only when the week is over and
                                          the week's own data is on the sheet
 """
@@ -487,7 +490,9 @@ def should_write_weekly(trade_date: str, now_utc: datetime) -> tuple[bool, str]:
 # ด่านความครบของรอบ B1 ทำงานถูกต้องเมื่อมันปฏิเสธ งานจึงต้องไม่แดง
 # มิฉะนั้นไฟแดงที่ถูกต้องกับไฟแดงที่เป็นบั๊กจะหน้าตาเหมือนกันทุกวัน
 # (scripts/build_facts.py ถือกติกาเดียวกันนี้ตั้งแต่รอบ B1)
-BY_DESIGN_PREFIXES = ("ข้อมูลไม่ครบ", "ยังไม่ถึงเวลา")
+# "ราคายังไม่นิ่ง" มาจากด่านของรอบ N1 (25 ธ.ค. 2026) — ราคาของวันนั้นยังถูกดึงก่อน
+# ตลาดปิด + 6 ชม. · รอบถัดไปจะดึงซ้ำเองภายใน 10 วัน จึงเป็นการรอ ไม่ใช่การพัง
+BY_DESIGN_PREFIXES = ("ข้อมูลไม่ครบ", "ยังไม่ถึงเวลา", "ราคายังไม่นิ่ง")
 
 
 def ensure_sheet(sb, trade_date: str) -> tuple[dict | None, str]:
@@ -536,6 +541,37 @@ def should_skip_published(prior: dict | None, force: bool) -> bool:
     return bool(prior) and prior.get("status") == "published" and not force
 
 
+def keeps_published(prior: dict | None, status: str) -> bool:
+    """True = ห้ามเขียน: ฉบับใหม่ไม่ผ่านด่าน แต่วันนั้นมีฉบับที่เผยแพร่อยู่แล้ว
+
+    ฉบับที่ตกด่านไม่เผยแพร่และไม่ลบฉบับก่อนหน้า · ก่อนรอบ N1 กติกานี้ถูก
+    บังคับด้วย should_skip_published() เท่านั้น ซึ่ง --force ข้ามได้ ·
+    รอบ N1 ต้องใช้ --force รันบทสรุป 11 ธ.ค. ซ้ำบนแผ่นที่สร้างใหม่ ถ้ารอบนั้น
+    ตกด่าน store() จะ update แถวที่เผยแพร่อยู่ให้กลายเป็น held และหน้าเว็บจะไม่มี
+    บทสรุปของวันนั้นเลย · ฟังก์ชันนี้ปิดทางนั้นแม้ใช้ --force
+    """
+    return bool(prior) and prior.get("status") == "published" and status != "published"
+
+
+def parse_trade_date_arg(args: list[str]) -> str | None:
+    """--trade-date YYYY-MM-DD หรือ --trade-date=YYYY-MM-DD · ไม่ระบุ = None
+
+    ใช้รันบทสรุปของวันที่ไม่ใช่วันล่าสุด (เช่นสร้างฉบับ 11 ธ.ค. ใหม่หลังแก้แผ่น)
+    """
+    for i, a in enumerate(args):
+        if a.startswith("--trade-date="):
+            v = a.split("=", 1)[1]
+        elif a == "--trade-date":
+            v = args[i + 1] if i + 1 < len(args) else ""
+        else:
+            continue
+        try:
+            return date.fromisoformat(v.strip()).isoformat()
+        except ValueError:
+            sys.exit(f"ERROR: --trade-date ต้องเป็น YYYY-MM-DD (ได้ {v!r})")
+    return None
+
+
 def store(sb, trade_date: str, row: dict, existing: dict | None) -> None:
     if existing:
         sb.table("daily_brief").update(row).eq("id", existing["id"]).execute()
@@ -579,7 +615,7 @@ def main() -> int:
         return ping(key)
 
     sb = client()
-    trade_date = latest_trade_date(sb)
+    trade_date = parse_trade_date_arg(args) or latest_trade_date(sb)
     if not trade_date or trade_date == "None":
         print("ไม่ทราบวันที่ล่าสุดของข้อมูล — data_as_of() ไม่คืนค่า")
         return 1
@@ -662,6 +698,12 @@ def main() -> int:
 
     if no_write:
         print("\n(--no-write: ไม่เขียนฐานข้อมูล ไม่ส่ง Telegram)")
+        return 0
+
+    if keeps_published(prior, status):
+        print(f"ฉบับใหม่ไม่ผ่านด่าน · ฉบับที่เผยแพร่ของวันที่ {trade_date} ยังอยู่ ไม่เขียนทับ")
+        notify.send(held_message(trade_date, findings)
+                    + "\n\nฉบับที่เผยแพร่อยู่แล้วของวันนี้ไม่ถูกแตะ")
         return 0
 
     store(sb, trade_date, {

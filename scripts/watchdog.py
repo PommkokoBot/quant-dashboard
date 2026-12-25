@@ -91,6 +91,17 @@ REQUIRED_FUNCTION_SETTINGS = {
     "catch_up_daily_facts(integer)": ("search_path=public, pg_temp", "statement_timeout=60s"),
 }
 
+# ตาข่ายจับแผ่น fact ที่ผิด (รอบ N1 · 25 ธ.ค. 2026)
+# คำนวณผลตอบแทน 1 วันของแผ่นล่าสุด FACTS_DRIFT_SHEETS แผ่นใหม่จากราคาในฐานตอนนี้
+# (RPC facts_drift ใน sql/2026-12-25_n1_settled_prices.sql) · ราคาถูกแก้เองทุกรอบ
+# เพราะดึงย้อน 10 วัน แผ่นที่สร้างจากราคาที่ยังไม่นิ่งจึงโผล่เป็นส่วนต่าง
+# เกณฑ์ 3 กอง ไม่ใช่ 1: IEF วันขึ้น XD ต้นเดือนคลาดได้ทีละกอง ราว 0.33 จุด
+# (วัด 25 ธ.ค.: แผ่นที่ผิดจริงทั้ง 6 แผ่นผิด 17-89 กอง · แผ่นที่ถูกไม่มีแผ่นไหนถึง 3)
+# เกณฑ์อยู่ที่นี่ที่เดียว ฟังก์ชันในฐานข้อมูลไม่มีค่าปริยายโดยตั้งใจ
+FACTS_DRIFT_SHEETS = 5
+FACTS_DRIFT_TOL_PP = 0.05
+FACTS_DRIFT_MIN_TICKERS = 3
+
 # One threshold is deliberately NOT here: "are the day's prices complete".
 # It lives in SQL, in coverage_report(), because build_daily_facts refuses to
 # build a sheet on the same verdict. Two copies of "98% of the median of the
@@ -135,6 +146,8 @@ class Snapshot:
     # function_settings() rows · None = อ่านไม่ได้ (RPC ไม่มี / ไม่มีสิทธิ์ / error)
     # ซึ่งต่างจาก [] และต้องเป็นสัญญาณเตือน ไม่ใช่ความเงียบ
     function_settings: list[dict] | None = None
+    # facts_drift() rows · None = อ่านไม่ได้ ต้องเตือน ไม่ใช่เงียบ (เหตุผลเดียวกับข้างบน)
+    facts_drift: list[dict] | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -446,6 +459,41 @@ def check_function_settings(rows: list[dict] | None) -> list[Finding]:
     return findings
 
 
+def drifted_sheets(rows: list[dict]) -> list[dict]:
+    return [r for r in rows if (r.get("n_drift") or 0) >= FACTS_DRIFT_MIN_TICKERS]
+
+
+def check_facts_drift(rows: list[dict] | None) -> list[Finding]:
+    """แผ่น fact ล่าสุดยังตรงกับราคาในฐานตอนนี้ไหม (รอบ N1)
+
+    ด่านราคานิ่งกันได้เฉพาะแบบที่รู้จัก · ด่านนี้ตอบจากผลลัพธ์ จึงจับแบบที่ยัง
+    ไม่รู้จักได้ด้วย (แผ่น 15 ธ.ค. 2026 ดึงหลังตลาดปิด 3 ชม. แล้วยังผิด 17 กอง)
+    """
+    if rows is None:
+        return [Finding(
+            ALERT, "facts_drift_unreadable",
+            "อ่านผลเทียบแผ่น fact กับราคาไม่ได้ (RPC facts_drift) — "
+            "ตาข่ายจับแผ่นผิดไม่ได้ตรวจวันนี้",
+        )]
+    bad = drifted_sheets(rows)
+    if not bad:
+        return []
+    parts = []
+    for r in sorted(bad, key=lambda x: str(x.get("trade_date"))):
+        d = parse_date(r.get("trade_date"))
+        worst = ""
+        if r.get("worst_ticker") is not None and r.get("worst_frozen") is not None \
+                and r.get("worst_now") is not None:
+            worst = (f" · {r['worst_ticker']} ในแผ่น {float(r['worst_frozen']):+.2f}% "
+                     f"ราคาจริง {float(r['worst_now']):+.2f}%")
+        parts.append(f"{thai_date(d)} ต่าง {r.get('n_drift')}/{r.get('n_compared')} กอง{worst}")
+    return [Finding(
+        ALERT, "facts_drift",
+        "แผ่น fact ไม่ตรงกับราคาปัจจุบัน: " + " ; ".join(parts)
+        + " — แผ่นอาจถูกสร้างจากราคาที่ยังไม่นิ่ง และบทสรุปที่ใช้แผ่นนั้นอาจผิดตาม",
+    )]
+
+
 def build_findings(snapshot: Snapshot, today: date, now: datetime) -> list[Finding]:
     """`now` เป็นอาร์กิวเมนต์ ไม่ใช่ `datetime.now()` ข้างใน
 
@@ -471,6 +519,7 @@ def build_findings(snapshot: Snapshot, today: date, now: datetime) -> list[Findi
     findings += check_membership_snapshot(snapshot.membership_last, today)
     findings += check_fetch_pulse(snapshot.fetch_last_at, now)
     findings += check_function_settings(snapshot.function_settings)
+    findings += check_facts_drift(snapshot.facts_drift)
     return findings
 
 
@@ -518,7 +567,12 @@ def pipeline_summary(snapshot: Snapshot, now: datetime) -> str:
         ok = sum(1 for fn, needed in REQUIRED_FUNCTION_SETTINGS.items()
                  if fn in have and set(needed) <= have[fn])
         timeout = f"timeout {ok}/{len(REQUIRED_FUNCTION_SETTINGS)}"
-    return f"{brief} · {member} · {fetch} · {timeout}"
+    if snapshot.facts_drift is None:
+        sheets = "แผ่นตรงราคา —"
+    else:
+        n = len(snapshot.facts_drift)
+        sheets = f"แผ่นตรงราคา {n - len(drifted_sheets(snapshot.facts_drift))}/{n}"
+    return f"{brief} · {member} · {fetch} · {timeout} · {sheets}"
 
 
 def format_message(snapshot: Snapshot, findings: list[Finding], now: datetime) -> str:
@@ -668,6 +722,7 @@ def read_snapshot(client) -> Snapshot:
     snapshot.fomc_last = parse_date(fomc[0]["event_date"]) if fomc else None
 
     snapshot.function_settings = read_function_settings(client)
+    snapshot.facts_drift = read_facts_drift(client)
 
     return snapshot
 
@@ -682,6 +737,17 @@ def read_function_settings(client) -> list[dict] | None:
         return client.rpc("function_settings", {}).execute().data or []
     except Exception as exc:  # noqa: BLE001 — ทุกความล้มเหลวมีผลเท่ากัน: อ่านไม่ได้
         print(f"function_settings unreadable: {exc}", file=sys.stderr)
+        return None
+
+
+def read_facts_drift(client) -> list[dict] | None:
+    """อ่าน facts_drift() · อ่านไม่ได้คืน None ให้ด่านเตือน (เช่นโค้ด merge ก่อนรัน .sql)"""
+    try:
+        return client.rpc("facts_drift", {
+            "p_sheets": FACTS_DRIFT_SHEETS, "p_tol_pp": FACTS_DRIFT_TOL_PP,
+        }).execute().data or []
+    except Exception as exc:  # noqa: BLE001 — ทุกความล้มเหลวมีผลเท่ากัน: อ่านไม่ได้
+        print(f"facts_drift unreadable: {exc}", file=sys.stderr)
         return None
 
 
