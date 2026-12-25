@@ -124,6 +124,60 @@ MUTATIONS = [
         "    latest_rows = list(rows)\n"
         '    bad = [r for r in latest_rows if r.get("status") != "ok"]',
     ),
+    # --- 25 ธ.ค. · รอบ 1b: ด่าน proconfig + บรรทัดสรุปท่อข้อมูล ---
+    (
+        "M17 lost settings never alert",
+        "create or replace could wipe statement_timeout and the fact-sheet "
+        "job would die the next day with nothing saying why (rule 7.4.1)",
+        "        if lost:\n",
+        "        if False:\n",
+    ),
+    (
+        "M18 unreadable settings are silent",
+        "the day the code ships before the .sql file is run, or the RPC "
+        "loses its grant, the gate would quietly stop checking anything",
+        '    if rows is None:\n        return [Finding(',
+        '    if rows is None:\n        return []\n        return [Finding(',
+    ),
+    (
+        "M19 a vanished function is ignored",
+        "a renamed or dropped fact-sheet function would read as healthy",
+        '            findings.append(Finding(ALERT, "fn_missing", f"ไม่พบฟังก์ชัน {fn} ในฐานข้อมูล"))\n',
+        "",
+    ),
+    (
+        "M20 timeout dropped from the required list",
+        "the one setting that actually matters would stop being watched",
+        '    "build_daily_facts(date,boolean)": ("search_path=public, pg_temp", "statement_timeout=60s"),',
+        '    "build_daily_facts(date,boolean)": ("search_path=public, pg_temp",),',
+    ),
+    (
+        "M21 settings gate not wired in",
+        "the gate exists and is tested but never runs",
+        "    findings += check_function_settings(snapshot.function_settings)\n",
+        "",
+    ),
+    (
+        "M22 an RPC error reads as an empty answer",
+        "a permission error would turn into 'both functions missing' "
+        "instead of 'could not read', sending the reader after the wrong cause",
+        '        print(f"function_settings unreadable: {exc}", file=sys.stderr)\n        return None',
+        '        print(f"function_settings unreadable: {exc}", file=sys.stderr)\n        return []',
+    ),
+    (
+        "M23 heartbeat loses the pipeline numbers",
+        "the three newer gates go back to speaking only when they fire, "
+        "so a slow drift is never seen (8.27.6)",
+        '            f"{integrity_summary(snapshot.integrity)} · flagged {len(snapshot.flagged)} · "\n'
+        '            f"{pipeline_summary(snapshot, now)}"',
+        '            f"{integrity_summary(snapshot.integrity)} · flagged {len(snapshot.flagged)}"',
+    ),
+    (
+        "M24 heartbeat counts presence not settings",
+        "the daily line would say timeout 2/2 on the morning the timeout is gone",
+        "                 if fn in have and set(needed) <= have[fn])",
+        "                 if fn in have)",
+    ),
 ]
 
 

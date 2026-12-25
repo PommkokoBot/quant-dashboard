@@ -35,6 +35,7 @@ NOW = datetime(2026, 11, 9, 15, 42, tzinfo=wd.BANGKOK)
 def integrity_rows(day: date, bad: dict | None = None) -> list[dict]:
     names = [
         "adjustment_consistency",
+        "bars_ahead_of_spy",
         "impossible_bars",
         "missing_trading_days",
         "nulls",
@@ -80,6 +81,17 @@ def coverage_row(n: int = 93, baseline: int = 93, complete: bool = True) -> dict
     }
 
 
+def function_settings_rows(**overrides) -> list[dict]:
+    """แถวของ function_settings() ตามรูปที่ PostgREST คืน · ค่าตั้งต้น = ของ prod 24 ธ.ค."""
+    rows = {
+        "build_daily_facts(date,boolean)": ["search_path=public, pg_temp", "statement_timeout=60s"],
+        "catch_up_daily_facts(integer)": ["search_path=public, pg_temp", "statement_timeout=60s"],
+        "data_as_of()": ["search_path=public, pg_temp"],
+    }
+    rows.update(overrides)
+    return [{"fn": fn, "settings": st} for fn, st in rows.items() if st is not None]
+
+
 def healthy_snapshot() -> wd.Snapshot:
     return wd.Snapshot(
         as_of=AS_OF,
@@ -95,6 +107,7 @@ def healthy_snapshot() -> wd.Snapshot:
                     "status": "published"},
         membership_last=TODAY,
         fetch_last_at=datetime(2026, 11, 9, 4, 30, tzinfo=timezone.utc),
+        function_settings=function_settings_rows(),
     )
 
 
@@ -112,7 +125,7 @@ def test_healthy_message_is_the_one_line_heartbeat():
     message = wd.format_message(snap, wd.build_findings(snap, TODAY, NOW), NOW)
     assert message.startswith("✅")
     assert "fact sheet ครบ" in message
-    assert "ความถูกต้อง 5/5" in message
+    assert "ความถูกต้อง 6/6" in message
     assert "\n" not in message          # genuinely one line when all is well
 
 
@@ -537,3 +550,125 @@ def test_build_findings_passes_the_clock_through_to_the_pulse_gate():
     snap.fetch_last_at = datetime(2026, 11, 7, 4, 0, tzinfo=timezone.utc)
     codes = [f.code for f in wd.build_findings(snap, TODAY, NOW)]
     assert "fetch_gap" in codes
+
+
+# --------------------------------------------------------------------------
+# รอบ 1b · ด่าน proconfig (กติกา §7.4.1) และบรรทัดสรุปของด่านท่อข้อมูล
+# --------------------------------------------------------------------------
+
+
+def test_function_settings_intact_is_silent():
+    assert wd.check_function_settings(function_settings_rows()) == []
+
+
+def test_lost_timeout_is_an_alert_that_names_the_function_and_the_fix():
+    rows = function_settings_rows(**{
+        "build_daily_facts(date,boolean)": ["search_path=public, pg_temp"],
+    })
+    findings = wd.check_function_settings(rows)
+    assert [f.code for f in findings] == ["fn_settings_lost"]
+    assert findings[0].level == wd.ALERT
+    assert "build_daily_facts(date,boolean)" in findings[0].text
+    assert "statement_timeout=60s" in findings[0].text
+    assert "2026-11-18_function_timeout.sql" in findings[0].text
+
+
+def test_create_or_replace_wipes_everything_and_both_values_are_named():
+    # create or replace ล้างทั้งก้อน · proconfig กลายเป็นว่าง
+    rows = function_settings_rows(**{"catch_up_daily_facts(integer)": []})
+    findings = wd.check_function_settings(rows)
+    assert len(findings) == 1
+    assert "search_path=public, pg_temp" in findings[0].text
+    assert "statement_timeout=60s" in findings[0].text
+
+
+def test_a_function_that_disappeared_is_reported():
+    rows = function_settings_rows(**{"build_daily_facts(date,boolean)": None})
+    assert [f.code for f in wd.check_function_settings(rows)] == ["fn_missing"]
+
+
+def test_both_functions_broken_gives_two_alerts():
+    rows = function_settings_rows(**{
+        "build_daily_facts(date,boolean)": [],
+        "catch_up_daily_facts(integer)": [],
+    })
+    assert len(wd.check_function_settings(rows)) == 2
+
+
+def test_unreadable_settings_is_an_alert_not_silence():
+    findings = wd.check_function_settings(None)
+    assert [f.code for f in findings] == ["fn_settings_unreadable"]
+    assert findings[0].level == wd.ALERT
+
+
+def test_an_empty_answer_is_not_the_same_as_unreadable():
+    # [] = อ่านได้แต่ไม่มีฟังก์ชันเลย → ทั้งสองหาย ไม่ใช่ "อ่านไม่ได้"
+    codes = [f.code for f in wd.check_function_settings([])]
+    assert codes == ["fn_missing", "fn_missing"]
+
+
+def test_build_findings_runs_the_settings_gate():
+    snap = healthy_snapshot()
+    snap.function_settings = None
+    codes = [f.code for f in wd.build_findings(snap, TODAY, NOW)]
+    assert "fn_settings_unreadable" in codes
+
+
+def test_heartbeat_carries_the_pipeline_numbers_every_day():
+    snap = healthy_snapshot()
+    message = wd.format_message(snap, wd.build_findings(snap, TODAY, NOW), NOW)
+    # NOW = 15:42 น. ไทย = 08:42 UTC · ดึงล่าสุด 04:30 UTC → 4.2 ชม.
+    assert f"บทสรุป {thai_day(date(2026, 11, 7))}" in message
+    assert f"สมาชิก {thai_day(TODAY)}" in message
+    assert "ดึงล่าสุด 4 ชม.ก่อน" in message
+    assert "timeout 2/2" in message
+    assert "\n" not in message          # Peat เคาะ 25 ธ.ค.: ยังเป็นบรรทัดเดียว
+
+
+def test_heartbeat_counts_a_broken_function_even_before_it_alerts():
+    snap = healthy_snapshot()
+    snap.function_settings = function_settings_rows(**{"catch_up_daily_facts(integer)": []})
+    assert "timeout 1/2" in wd.pipeline_summary(snap, NOW)
+
+
+def test_pipeline_summary_never_invents_a_number():
+    snap = healthy_snapshot()
+    snap.brief_last = None
+    snap.membership_last = None
+    snap.fetch_last_at = None
+    snap.function_settings = None
+    assert wd.pipeline_summary(snap, NOW) == "บทสรุป — · สมาชิก — · ดึงล่าสุด — · timeout —"
+
+
+class _Result:
+    def __init__(self, data):
+        self.data = data
+
+
+class _RpcOnly:
+    """client ปลอมที่ตอบเฉพาะ rpc('function_settings') · อย่างอื่นไม่ถูกเรียกในเทสต์นี้"""
+
+    def __init__(self, behaviour):
+        self.behaviour = behaviour
+
+    def rpc(self, name, params):
+        assert name == "function_settings" and params == {}
+        if isinstance(self.behaviour, Exception):
+            raise self.behaviour
+        return self
+
+    def execute(self):
+        return _Result(self.behaviour)
+
+
+def test_read_function_settings_turns_an_rpc_error_into_unreadable_not_a_crash():
+    assert wd.read_function_settings(_RpcOnly(RuntimeError("permission denied for function"))) is None
+
+
+def test_read_function_settings_keeps_the_rows_when_the_rpc_answers():
+    rows = function_settings_rows()
+    assert wd.read_function_settings(_RpcOnly(rows)) == rows
+
+
+def test_read_function_settings_treats_a_null_body_as_an_empty_list():
+    assert wd.read_function_settings(_RpcOnly(None)) == []

@@ -14,7 +14,7 @@
 #
 # The mutation step is not decoration: a suite that has only ever been seen
 # passing proves nothing. CI breaks each delivered file on purpose -- 9 ways for
-# membership_history, 10 for brief_revision -- and fails if any break slips past.
+# membership_history, 10 for brief_revision, 12 for watchdog_1b -- and fails if any break slips past.
 #
 # The service is pinned to postgres:17 to match production (17.6). The sandbox
 # these suites were written on only has 16, so this workflow is the first place
@@ -74,6 +74,9 @@ jobs:
       - name: brief_revision — the file installs and the assertions hold
         run: bash ./tests/sql/run_suite.sh brief_revision
 
+      - name: watchdog_1b — the file installs and the assertions hold
+        run: bash ./tests/sql/run_suite.sh watchdog_1b
+
       # Re-running a delivered file must change nothing. Every file in sql/ is
       # pasted by hand, so "I may have run this already" is a normal state, not
       # an edge case.
@@ -87,8 +90,16 @@ jobs:
           QD_RUN_TWICE: "1"
         run: bash ./tests/sql/run_suite.sh brief_revision
 
+      - name: watchdog_1b — running the file twice changes nothing
+        env:
+          QD_RUN_TWICE: "1"
+        run: bash ./tests/sql/run_suite.sh watchdog_1b
+
       - name: The membership_history suite can go red
         run: python3 tests/sql/mutate.py membership_history
 
       - name: The brief_revision suite can go red
         run: python3 tests/sql/mutate.py brief_revision
+
+      - name: The watchdog_1b suite can go red
+        run: python3 tests/sql/mutate.py watchdog_1b

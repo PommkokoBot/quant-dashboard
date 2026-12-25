@@ -79,6 +79,18 @@ CLASSIFICATION_NEWS_DAYS = 7
 FOMC_NOTE_DAYS = 183
 FOMC_ALERT_DAYS = 61
 
+# ค่าที่ต้องติดอยู่กับฟังก์ชันในฐานข้อมูล (proconfig) · กติกา §7.4.1
+# `create or replace function` ล้างค่าพวกนี้ทิ้งเงียบ ๆ ไม่มี error · ถ้า
+# statement_timeout หาย งานสร้างแผ่น fact จะตายด้วยเพดาน 8 วินาทีของ PostgREST
+# ในวันรุ่งขึ้น ไม่ใช่ตอน deploy · ด่านนี้อ่านผ่าน RPC function_settings()
+# (sql/2026-12-25_watchdog_1b.sql) เพราะ PostgREST มองไม่เห็น pg_catalog
+# คีย์คือลายเซ็นแบบ regprocedure ตามที่ function_settings() คืน — ไม่มีช่องว่าง
+# หลังจุลภาค · Peat เคาะ 25 ธ.ค. ให้เฝ้าแค่สองฟังก์ชันนี้
+REQUIRED_FUNCTION_SETTINGS = {
+    "build_daily_facts(date,boolean)": ("search_path=public, pg_temp", "statement_timeout=60s"),
+    "catch_up_daily_facts(integer)": ("search_path=public, pg_temp", "statement_timeout=60s"),
+}
+
 # One threshold is deliberately NOT here: "are the day's prices complete".
 # It lives in SQL, in coverage_report(), because build_daily_facts refuses to
 # build a sheet on the same verdict. Two copies of "98% of the median of the
@@ -120,6 +132,9 @@ class Snapshot:
     brief_last: dict | None = None                 # latest published daily_brief row
     membership_last: date | None = None            # max(instrument_snapshot.snapshot_date)
     fetch_last_at: datetime | None = None          # max(fetch_log.run_at)
+    # function_settings() rows · None = อ่านไม่ได้ (RPC ไม่มี / ไม่มีสิทธิ์ / error)
+    # ซึ่งต่างจาก [] และต้องเป็นสัญญาณเตือน ไม่ใช่ความเงียบ
+    function_settings: list[dict] | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -403,6 +418,34 @@ def check_fetch_pulse(last_at: datetime | None, now: datetime) -> list[Finding]:
     return []
 
 
+def check_function_settings(rows: list[dict] | None) -> list[Finding]:
+    """ค่าที่ติดกับฟังก์ชันสร้างแผ่น fact ยังอยู่ครบไหม (กติกา §7.4.1)
+
+    ตอบจากของจริงในฐานข้อมูลทุกเช้า แทนการเชื่อว่าทุกไฟล์ .sql ที่ replace
+    ฟังก์ชันพวกนี้จำใส่ `set statement_timeout` ไว้
+    """
+    if rows is None:
+        return [Finding(
+            ALERT, "fn_settings_unreadable",
+            "อ่านค่าที่ติดกับฟังก์ชันไม่ได้ (RPC function_settings) — "
+            "ด่านเพดานเวลาของงานสร้างแผ่น fact ไม่ได้ตรวจวันนี้",
+        )]
+    have = {r.get("fn"): set(r.get("settings") or []) for r in rows}
+    findings: list[Finding] = []
+    for fn, needed in REQUIRED_FUNCTION_SETTINGS.items():
+        if fn not in have:
+            findings.append(Finding(ALERT, "fn_missing", f"ไม่พบฟังก์ชัน {fn} ในฐานข้อมูล"))
+            continue
+        lost = [s for s in needed if s not in have[fn]]
+        if lost:
+            findings.append(Finding(
+                ALERT, "fn_settings_lost",
+                f"{fn} ไม่มี {' · '.join(lost)} แล้ว — มักเกิดจาก create or replace "
+                f"· รัน sql/2026-11-18_function_timeout.sql ซ้ำ",
+            ))
+    return findings
+
+
 def build_findings(snapshot: Snapshot, today: date, now: datetime) -> list[Finding]:
     """`now` เป็นอาร์กิวเมนต์ ไม่ใช่ `datetime.now()` ข้างใน
 
@@ -427,6 +470,7 @@ def build_findings(snapshot: Snapshot, today: date, now: datetime) -> list[Findi
     findings += check_weekly_brief(snapshot.brief_last, today)
     findings += check_membership_snapshot(snapshot.membership_last, today)
     findings += check_fetch_pulse(snapshot.fetch_last_at, now)
+    findings += check_function_settings(snapshot.function_settings)
     return findings
 
 
@@ -452,6 +496,31 @@ def coverage_summary(coverage: dict | None) -> str:
     return f"ราคา {coverage['n_priced']}/{baseline}"
 
 
+def pipeline_summary(snapshot: Snapshot, now: datetime) -> str:
+    """ค่าของสามด่านท่อข้อมูลและด่าน proconfig · พิมพ์ทุกวันแม้ไม่มีปัญหา
+
+    ด่านพวกนี้พูดเฉพาะตอนชนเกณฑ์ · ตัวเลขที่ค่อย ๆ แย่ลงจะไม่มีวันชน แต่คน
+    ที่อ่านบรรทัดเดิมทุกเช้าจะเห็นเอง (ข้อ 8.27.6) · ไม่มีข้อมูล = ขีด ไม่เดาเลข
+    """
+    published = parse_date((snapshot.brief_last or {}).get("publish_date"))
+    brief = f"บทสรุป {thai_date(published)}" if published else "บทสรุป —"
+    member = (f"สมาชิก {thai_date(snapshot.membership_last)}"
+              if snapshot.membership_last else "สมาชิก —")
+    if snapshot.fetch_last_at is None:
+        fetch = "ดึงล่าสุด —"
+    else:
+        gap = (now - snapshot.fetch_last_at).total_seconds() / 3600.0
+        fetch = f"ดึงล่าสุด {gap:.0f} ชม.ก่อน"
+    if snapshot.function_settings is None:
+        timeout = "timeout —"
+    else:
+        have = {r.get("fn"): set(r.get("settings") or []) for r in snapshot.function_settings}
+        ok = sum(1 for fn, needed in REQUIRED_FUNCTION_SETTINGS.items()
+                 if fn in have and set(needed) <= have[fn])
+        timeout = f"timeout {ok}/{len(REQUIRED_FUNCTION_SETTINGS)}"
+    return f"{brief} · {member} · {fetch} · {timeout}"
+
+
 def format_message(snapshot: Snapshot, findings: list[Finding], now: datetime) -> str:
     today = now.date()
     alerts = [f for f in findings if f.level == ALERT]
@@ -464,7 +533,8 @@ def format_message(snapshot: Snapshot, findings: list[Finding], now: datetime) -
             f"✅ {stamp} · ข้อมูล {thai_date(snapshot.as_of)} · "
             f"{coverage_summary(snapshot.coverage)} · "
             f"{'fact sheet ครบ' if facts_ok else 'fact sheet ไม่ครบ'} · "
-            f"{integrity_summary(snapshot.integrity)} · flagged {len(snapshot.flagged)}"
+            f"{integrity_summary(snapshot.integrity)} · flagged {len(snapshot.flagged)} · "
+            f"{pipeline_summary(snapshot, now)}"
         )
         if notes:
             line += "\n\n" + "\n".join(f"ℹ️ {n.text}" for n in notes)
@@ -597,7 +667,22 @@ def read_snapshot(client) -> Snapshot:
     )
     snapshot.fomc_last = parse_date(fomc[0]["event_date"]) if fomc else None
 
+    snapshot.function_settings = read_function_settings(client)
+
     return snapshot
+
+
+def read_function_settings(client) -> list[dict] | None:
+    """อ่าน function_settings() · อ่านไม่ได้ต้องไม่ทำให้ watchdog ทั้งตัวล้ม
+
+    ด่านอื่นยังต้องรายงาน · คืน None แล้วให้ check_function_settings ส่งเตือน
+    แทนความเงียบ (เช่นวันที่โค้ดนี้ merge แล้วแต่ไฟล์ .sql ยังไม่ได้รัน)
+    """
+    try:
+        return client.rpc("function_settings", {}).execute().data or []
+    except Exception as exc:  # noqa: BLE001 — ทุกความล้มเหลวมีผลเท่ากัน: อ่านไม่ได้
+        print(f"function_settings unreadable: {exc}", file=sys.stderr)
+        return None
 
 
 def get_client():
