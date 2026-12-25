@@ -129,6 +129,16 @@ GONE_STATUSES = (404,)
 WALK_BUDGET_S = 15 * 60
 RETRY_WAITS_S = (15, 45, 120)
 
+# ร่างที่ตกด่านถูกส่งกลับให้โมเดลแก้พร้อมเหตุผล ไม่เกินกี่ครั้ง (25 ธ.ค. 2026)
+# ก่อนหน้านี้ร่างที่ตกรอรอบวันถัดไปซึ่งเขียนใหม่จากศูนย์โดยไม่รู้ว่าผิดอะไร จึงผิด
+# ซ้ำที่เดิมได้ (DBC "ลดลงมากที่สุด" สองรอบติด) · ด่านยังเป็นคนตัดสินคนเดียว
+MAX_REPAIRS = 2
+# การแก้เป็นของแถม ห้ามพาสเตปชนเพดาน 30 นาที: เริ่มแก้ได้เมื่อใช้ไปไม่เกิน 12 นาที
+# และครั้งหนึ่งเดินโซ่ได้ 60 วินาที · เลวร้ายสุดหนึ่งครั้งคือ 60 วินาที + 3 สายที่ค้าง
+# สายละ READ_TIMEOUT_S = 10 นาที รวม 22 นาที
+REPAIR_START_LIMIT_S = 12 * 60
+REPAIR_BUDGET_S = 60
+
 BANGKOK = timezone(timedelta(hours=7))
 
 
@@ -583,13 +593,15 @@ def store(sb, trade_date: str, row: dict, existing: dict | None) -> None:
 # messages
 # --------------------------------------------------------------------------
 
-def published_message(trade_date: str, body: str) -> str:
-    return f"📝 บทสรุปข้อมูลวันที่ {trade_date} ผ่านด่านครบ\n\n{body}"
+def published_message(trade_date: str, body: str, repairs: int = 0) -> str:
+    how = f" (หลังแก้ {repairs} ครั้ง)" if repairs else ""
+    return f"📝 บทสรุปข้อมูลวันที่ {trade_date} ผ่านด่านครบ{how}\n\n{body}"
 
 
-def held_message(trade_date: str, findings: list[bg.Finding]) -> str:
+def held_message(trade_date: str, findings: list[bg.Finding], repairs: int = 0) -> str:
     lines = [f"⛔ บทสรุปข้อมูลวันที่ {trade_date} ไม่ผ่านด่าน {len(findings)} จุด "
-             f"ยังไม่เผยแพร่ ฉบับก่อนหน้าไม่ถูกแตะ", ""]
+             + (f"แม้ให้แก้แล้ว {repairs} ครั้ง " if repairs else "")
+             + "ยังไม่เผยแพร่ ฉบับก่อนหน้าไม่ถูกแตะ", ""]
     lines += [f.line() for f in findings[:12]]
     if len(findings) > 12:
         lines.append(f"… และอีก {len(findings) - 12} จุด (ดูใน validation_log)")
@@ -597,6 +609,39 @@ def held_message(trade_date: str, findings: list[bg.Finding]) -> str:
 
 
 # --------------------------------------------------------------------------
+
+def repair_until_clean(response: dict, findings: list, model: str, redo, check,
+                       may_start, max_repairs: int = MAX_REPAIRS):
+    """ส่งร่างที่ตกด่านกลับไปแก้จนกว่าจะผ่าน หรือครบจำนวนครั้ง
+
+    คืน (ร่างสุดท้าย, สิ่งที่ยังไม่ผ่าน, รุ่นที่เขียน, เหตุผลที่ร่างก่อน ๆ ตก)
+    redo(response, findings) -> (ร่างใหม่, รุ่น) · check คือทุกด่านบนทั้งฉบับ ไม่ใช่
+    เฉพาะประโยคที่แก้ เพราะแก้จุดหนึ่งอาจพังอีกจุด · แก้ไม่สำเร็จด้วยเหตุใดก็ตาม
+    ต้องไม่ทำให้ร่างเดิมกับเหตุผลของมันหายไป
+    """
+    history = []
+    while findings and len(history) < max_repairs:
+        if not may_start():
+            print("  ไม่เหลือเวลาพอให้แก้ร่างอีกรอบ")
+            break
+        print(f"\nร่างไม่ผ่าน {len(findings)} จุด · ส่งกลับไปแก้ครั้งที่ {len(history) + 1}")
+        for f in findings:
+            print(f.line())
+        # จับทุกชนิดโดยตั้งใจ (เน็ตหลุด โมเดลไม่ว่าง ไม่ใช่ JSON โครงผิดรูป): การแก้
+        # เป็นของแถม ถ้าปล่อยให้ล้ม จะไม่เหลือทั้งแถวในฐานข้อมูลและข้อความใน Telegram
+        try:
+            fixed, fixed_model = redo(response, findings)
+            left = check(fixed) if isinstance(fixed, dict) else []
+        except Exception as exc:  # noqa: BLE001
+            print(f"  แก้ไม่สำเร็จ ใช้ร่างเดิม: {type(exc).__name__}: {exc}")
+            break
+        if not isinstance(fixed, dict) or not fixed.get("sections"):
+            print("  ร่างที่แก้มาไม่มีเนื้อหา ใช้ร่างเดิม")
+            break
+        history.append([f.line() for f in findings])
+        response, model, findings = fixed, fixed_model, left
+    return response, findings, model, history
+
 
 def main() -> int:
     args = sys.argv[1:]
@@ -668,6 +713,7 @@ def main() -> int:
     if not api_key:
         sys.exit("ERROR: GEMINI_API_KEY must be set.")
 
+    started = time.monotonic()
     try:
         raw, model_used = call_model(bp.SYSTEM, user, api_key)
     except ModelUnavailable as exc:
@@ -688,7 +734,15 @@ def main() -> int:
             notify.send(f"⛔ บทสรุปข้อมูลวันที่ {trade_date}: โมเดลไม่ได้คืน JSON ที่อ่านได้")
         return 1
 
-    findings = bg.validate(response, sel)
+    def redo(draft, why):
+        text, model = call_model(bp.SYSTEM, bp.build_repair(user, draft, why), api_key,
+                                 budget_s=REPAIR_BUDGET_S)
+        return extract_json(text), model
+
+    response, findings, model_used, history = repair_until_clean(
+        response, bg.validate(response, sel), model_used, redo,
+        lambda r: bg.validate(r, sel),
+        lambda: time.monotonic() - started < REPAIR_START_LIMIT_S)
     body = bg.to_text(response)
     status = "published" if not findings else "held"
 
@@ -700,24 +754,29 @@ def main() -> int:
         print("\n(--no-write: ไม่เขียนฐานข้อมูล ไม่ส่ง Telegram)")
         return 0
 
+    if history:
+        print(f"ให้โมเดลแก้ไป {len(history)} ครั้ง · "
+              + ("ผ่านแล้ว" if not findings else "ยังไม่ผ่าน"))
+
     if keeps_published(prior, status):
         print(f"ฉบับใหม่ไม่ผ่านด่าน · ฉบับที่เผยแพร่ของวันที่ {trade_date} ยังอยู่ ไม่เขียนทับ")
-        notify.send(held_message(trade_date, findings)
+        notify.send(held_message(trade_date, findings, len(history))
                     + "\n\nฉบับที่เผยแพร่อยู่แล้วของวันนี้ไม่ถูกแตะ")
         return 0
 
     store(sb, trade_date, {
         "publish_date": date.today().isoformat(),
         "body_th": body,
-        "body_json": response,
+        # เหตุผลที่ร่างก่อน ๆ ตก เก็บไว้นับว่าโมเดลพลาดแบบไหนบ่อย · หน้าเว็บไม่อ่านคีย์นี้
+        "body_json": {**response, "repairs": history} if history else response,
         "model": model_used,
         "prompt_version": bp.PROMPT_VERSION,
         "status": status,
         "validation_log": [f.__dict__ for f in findings],
     }, prior)
 
-    notify.send(published_message(trade_date, body) if status == "published"
-                else held_message(trade_date, findings))
+    notify.send(published_message(trade_date, body, len(history)) if status == "published"
+                else held_message(trade_date, findings, len(history)))
     print(f"บันทึกแล้ว · สถานะ {status} · "
           f"{datetime.now(BANGKOK).strftime('%-d %b %H:%M')}")
     # A held brief is the system working, not the system breaking: the gates

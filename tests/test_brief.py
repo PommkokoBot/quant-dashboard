@@ -2108,7 +2108,7 @@ def test_prompt_version_and_fingerprint_move_together():
     แล้วลายนิ้วมือต้องตาม · ถ้าอัปลายนิ้วมือแต่ลืมขยับเวอร์ชัน บทสรุปสองฉบับ
     จะอ้าง prompt_version เดียวกันทั้งที่กติกาต่างกัน เคสนี้คือตัวจับ
     """
-    assert (bp.PROMPT_VERSION, bp.PROMPT_FINGERPRINT) == ("v2.7", "c37d0f402d0c")
+    assert (bp.PROMPT_VERSION, bp.PROMPT_FINGERPRINT) == ("v2.8", "da356f271d8d")
 
 
 # --- รอบ B2b-1.2 เพิ่มเติม · รุ่นที่ถูกปิดต้องไม่ทำให้รอบพังทั้งรอบ --------

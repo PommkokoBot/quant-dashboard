@@ -15,6 +15,7 @@ The gates, in the order they run:
   3  no recommendation language, and no words that assume what day it is read
   4  every evaluative adjective is backed by a number the sentence cites
   5  every seasonal claim carries the baseline that makes it mean anything
+  6  every "the most / the least" is really the most / the least of its peers
 
 Failing any of them means the brief is not published (มติ ข้อ 3 ของรอบ B). The
 findings are what gets written to validation_log and sent to Telegram, so each
@@ -110,6 +111,23 @@ EXPAND_WORDS = ["ขยายตัวชัด"]
 # C1 (7 ธ.ค. 2026): คำเปรียบเทียบที่คู่ค่าของมันเท่ากัน ไม่ได้เปรียบเทียบอะไร
 COMPARATIVE_WORDS = ["สูงกว่า", "ต่ำกว่า", "มากกว่า", "น้อยกว่า",
                      "ดีกว่า", "แย่กว่า", "เหนือกว่า", "ด้อยกว่า"]
+
+# ด่าน 6 (25 ธ.ค. 2026): คำ "ที่สุด" เทียบกองกับกอง · บทสรุป 11 ธ.ค. เขียนสองรอบ
+# ติดว่า DBC "ลดลงมากที่สุดในกลุ่มประเภทสินทรัพย์ที่ -13.36%" ทั้งที่ EEM -15.54%
+# อยู่ในรายการเดียวกัน · ตัวเลขถูก ด่าน 1 จึงผ่าน และไม่มีด่านไหนถามว่า "ที่สุดจริงไหม"
+MOST_WORDS = ["มากที่สุด", "มากสุด", "สูงที่สุด", "สูงสุด", "ดีที่สุด"]
+LEAST_WORDS = ["น้อยที่สุด", "น้อยสุด"]
+BOTTOM_WORDS = ["ต่ำที่สุด", "ต่ำสุด", "แย่ที่สุด"]
+# "ลดลงมากที่สุด" = ค่าน้อยที่สุด · "ติดลบน้อยที่สุด" = ค่ามากที่สุด
+DOWN_BEFORE = ["ลดลง", "ปรับลง", "ปรับตัวลง", "ติดลบ", "ลบ", "ร่วง", "ร่วงลง", "ขาดทุน", "ลง"]
+# ช่วงที่มีคำ "ที่สุด" แต่ไม่ได้เทียบกองกับกอง
+# - จุดสูงสุด/ต่ำสุด เป็นชื่อของระดับราคา · สูงสุดในรอบ มีเกณฑ์เปอร์เซ็นไทล์ในด่าน 4
+# - "ห่างจากปกติมากที่สุด" คือประโยคเปิดที่ prompt ข้อ 18 สั่งให้เขียน
+EXTREME_NOT_PEER = ["จุดสูงสุด", "จุดต่ำสุด", "สูงสุดในรอบ", "ต่ำสุดในรอบ",
+                    "ห่างจากปกติมากที่สุด", "ต่างจากปกติมากที่สุด",
+                    "ห่างจากค่าปกติมากที่สุด", "ต่างจากค่าปกติมากที่สุด"]
+# คำขึ้นอนุประโยคใหม่: ตัวเลขหลังคำเหล่านี้เป็นของเรื่องอื่น
+CLAUSE_BREAKS = ["ขณะที่", "ส่วน", "แต่", "ด้าน", "แม้"]
 
 # B3: ตัวเลข breadth.* เป็นสัดส่วนในลิสต์ที่เราเลือกเอง ไม่ใช่ของตลาด
 # กติกาข้อ 16 ของ prompt ห้ามตั้งประธานเป็น "ตลาด" มาตั้งแต่ v2.6 แต่ไม่มี
@@ -682,14 +700,128 @@ def gate5_seasonal(response: dict, sel: Selection) -> list[Finding]:
 
 
 # ---------------------------------------------------------------------------
+# Gate 6 -- "the most" has to be the most
+# ---------------------------------------------------------------------------
+
+_EXTREME_RE = re.compile("|".join(
+    re.escape(w) for w in sorted(MOST_WORDS + LEAST_WORDS + BOTTOM_WORDS,
+                                 key=len, reverse=True)))
+
+
+def _extreme_claims(text: str) -> list[tuple[str, bool, int, int]]:
+    """ทุกคำ "ที่สุด" ในประโยค: (คำ, หมายถึงค่ามากที่สุดไหม, เริ่ม, จบ)"""
+    masked = text
+    for phrase in EXTREME_NOT_PEER:
+        masked = masked.replace(phrase, " " * len(phrase))
+    out = []
+    for m in _EXTREME_RE.finditer(masked):
+        word = m.group()
+        before = masked[:m.start()].rstrip()
+        down = any(before.endswith(w) for w in DOWN_BEFORE)
+        if word in BOTTOM_WORDS:
+            want_max = False
+        elif word in LEAST_WORDS:
+            want_max = down
+        else:
+            want_max = not down
+        out.append((word, want_max, m.start(), m.end()))
+    return out
+
+
+def _claimed_fact(text: str, start: int, end: int, cited: list):
+    """fact ที่คำ "ที่สุด" กำลังพูดถึง = ตัวเลขแรกหลังคำในอนุประโยคเดียวกัน
+    ถ้าไม่มี ใช้ตัวเลขสุดท้ายก่อนคำ · ไม่มีเลยคืน None"""
+    after = text[end:]
+    cuts = [i for i in (after.find(w) for w in CLAUSE_BREAKS) if i >= 0]
+    after = after[:min(cuts)] if cuts else after
+    numbers = [n for n, _ in _numbers(after)][:1] or [n for n, _ in _numbers(text[:start])][-1:]
+    for n in numbers:
+        for f in cited:
+            if f.value is not None and (_matches(n, f.value) or _matches(n, abs(f.value))):
+                return f
+    return None
+
+
+def _peers(fact, text: str, want_max: bool, sel: Selection) -> list | None:
+    """fact ตัวชี้วัดเดียวกันที่ต้องเทียบด้วย · None = แผ่นไม่มีพอให้ตัดสิน
+
+    ขอบเขตมาจากคำในประโยค: แผ่นที่ส่งให้โมเดลมีทั้ง 93 กองเฉพาะปลายแถวของ
+    ผลตอบแทน 21 วัน การอ้าง "ทั้งลิสต์" ของตัวชี้วัดอื่นจึงพิสูจน์ไม่ได้
+    """
+    head, _, rest = fact.id.partition(".")
+    by_prefix = lambda p: [f for f in sel.facts if f.id.startswith(p) and f.value is not None]
+    if head == "beta":
+        return [f for f in by_prefix("beta.") if f.id.endswith("." + fact.id.split(".")[-1])]
+    if head == "pair":
+        return [f for f in by_prefix("pair.") if f.id.endswith("." + fact.id.split(".")[-1])]
+
+    whole_list = "ทั้งลิสต์" in text or "ทั้งหมด" in text
+    metric = "21d" if head == "rank" else fact.id.split(".")[-1]
+    if metric == "21d" and head in ("rank", "ret"):
+        if whole_list:
+            return by_prefix("rank.all_")
+        if head == "rank":
+            group = rest.rsplit(".", 1)[0]
+            if group in ("all_top", "all_bottom"):
+                return by_prefix("rank.all_")
+            if group in ("thematic_top", "thematic_bottom"):
+                return by_prefix("rank.thematic_")
+            if group == "broad_market" and not want_max:
+                return None   # ส่งให้โมเดลแค่ห้าอันดับบน ท้ายแถวตัดสินไม่ได้
+            return by_prefix(f"rank.{group}.")
+    # นอกจากผลตอบแทน 21 วัน แผ่นที่ส่งมีแค่สินทรัพย์หลักกับกองหัวแถว จึงตัดสิน
+    # คำที่สุดในขอบเขตอื่นไม่ได้
+    other_scope = any(w in text for w in ("US Sector", "US sector", "ธีม", "ตลาดกว้าง"))
+    if head not in ("ret", "retw", "risk", "volw") or whole_list or other_scope:
+        return None
+    peers = [f for f in by_prefix(head + ".") if f.id.split(".")[-1] == metric]
+    if "ประเภทสินทรัพย์" in text:
+        members = {f.ticker for f in by_prefix("rank.asset_class.")}
+        if fact.ticker in members:
+            peers = [f for f in peers if f.ticker in members]
+    return peers
+
+
+def gate6_extremes(response: dict, sel: Selection) -> list[Finding]:
+    """คำ "มากที่สุด/สูงสุด/ต่ำสุด" ต้องเป็นที่สุดจริงเมื่อเทียบกับกองอื่นในแผ่น
+
+    ตัดสินไม่ได้ก็กัก: คำที่สุดที่ไม่มีอะไรพิสูจน์คือคำที่คนอ่านจะเชื่อฟรี ·
+    เสียค่าเท่ากับให้โมเดลเขียนใหม่หนึ่งรอบ (ดู MAX_REPAIRS ใน brief.py)
+    """
+    out: list[Finding] = []
+    index = sel.by_id()
+    for where, sentence in _sentences(response):
+        text = str(sentence.get("text", ""))
+        cited = [index[f] for f in (sentence.get("facts") or []) if f in index]
+        for word, want_max, start, end in _extreme_claims(text):
+            fact = _claimed_fact(text, start, end, cited)
+            peers = _peers(fact, text, want_max, sel) if fact is not None else None
+            if not peers or len(peers) < 2:
+                out.append(Finding(
+                    6, "unproven_extreme", where,
+                    f'ใช้คำว่า "{word}" แต่ไม่มี fact พอให้พิสูจน์ว่าเป็นที่สุดจริง '
+                    "ให้บอกตัวเลขอย่างเดียว ไม่ต้องใช้คำนี้"))
+                continue
+            best = (max if want_max else min)(peers, key=lambda f: f.value)
+            if abs(best.value - fact.value) > 1e-9:
+                side = "มากที่สุด" if want_max else "น้อยที่สุด"
+                out.append(Finding(
+                    6, "false_extreme", where,
+                    f'ใช้คำว่า "{word}" กับ {fact.label} ({fact.value:.2f}) แต่ค่าที่{side}จริงคือ '
+                    f"{best.label} ({best.value:.2f})"))
+    return out
+
+
+# ---------------------------------------------------------------------------
 
 def validate(response: dict, sel: Selection) -> list[Finding]:
-    """Gates 1-5 over a model response. Empty list means publishable."""
+    """Gates 1-6 over a model response. Empty list means publishable."""
     return (gate1_numbers(response, sel)
             + gate2_tickers(response, sel)
             + gate3_language(response)
             + gate4_adjectives(response, sel)
-            + gate5_seasonal(response, sel))
+            + gate5_seasonal(response, sel)
+            + gate6_extremes(response, sel))
 
 
 def to_text(response: dict) -> str:
