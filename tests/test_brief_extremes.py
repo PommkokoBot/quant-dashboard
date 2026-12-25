@@ -82,7 +82,17 @@ def test_the_two_published_mistakes_are_caught_and_name_the_real_one(case):
     ("ผลตอบแทน 21 วันสูงสุดของทั้งลิสต์ นำโดย HACK และ CIBR ที่ +15.33% และ +10.28% ตามลำดับ", "rank.all_top.1", "rank.all_top.2"),
     ("ในกลุ่ม US Sector XLC สูงสุดที่ +2.19% ขณะที่ XLK ต่ำที่สุดที่ -10.49%", "rank.us_sector.XLC", "rank.us_sector.XLK"),
     ("EEM ที่ -15.54% ลดลงมากที่สุดในรอบ 13 สัปดาห์ ขณะที่ IEF อยู่ที่ +1.82%", "retw.EEM.13w", "retw.IEF.13w"),
+    ("EEM อยู่ที่ -15.54% ในรอบ 13 สัปดาห์ ลดลงมากที่สุดในกลุ่มหลัก ขณะที่ IEF อยู่ที่ +1.82%", "retw.EEM.13w", "retw.IEF.13w"),
     ("INDA สูงสุดในตลาดกว้างที่ +3.33%", "rank.broad_market.1"),
+    # คำที่ชี้กลับไปหาตัวเลขข้างหน้า ขณะที่มีตัวเลขอื่นตามมา
+    ("กลุ่ม Low Beta มีผลตอบแทนเฉลี่ย 21 วันอยู่ที่ -3.42% ซึ่งสูงที่สุด และเฉลี่ย 1 วันอยู่ที่ -0.27%", "beta.low_beta.avg_21d", "beta.low_beta.avg_1d"),
+    ("กลุ่ม Low Beta เฉลี่ย 21 วันอยู่ที่ -3.42% ถือเป็นค่าที่สูงที่สุดในสี่กลุ่ม และเฉลี่ย 1 วันอยู่ที่ -0.27%", "beta.low_beta.avg_21d", "beta.low_beta.avg_1d"),
+    ("EEM 13 สัปดาห์อยู่ที่ -15.54% ซึ่งลดลงมากที่สุด และ 1 สัปดาห์อยู่ที่ -3.09%", "retw.EEM.13w", "retw.EEM.1w"),
+    # มีตัวเลขของตัวเองติดหลังคำ: ตัวนั้นชนะ
+    ("กลุ่ม High Beta เฉลี่ย 21 วันอยู่ที่ -9.90% โดยเพิ่มขึ้นมากที่สุดที่ +0.71% ในรอบ 1 วัน", "beta.high_beta.avg_21d", "beta.high_beta.avg_1d"),
+    ("XLF อยู่ที่ -7.37% สูงสุดที่ +2.19% คือ XLC", "rank.us_sector.XLF", "rank.us_sector.XLC"),
+    # มีชื่อกองคั่น = คนละเรื่องกับตัวเลขข้างหน้า
+    ("SPY 13 สัปดาห์อยู่ที่ -7.49% ซึ่ง EEM ลดลงมากที่สุดในกลุ่มหลักที่ -15.54%", "retw.SPY.13w", "retw.EEM.13w"),
 ])
 def test_true_extremes_pass(case):
     assert _codes(*case) == []
@@ -93,6 +103,8 @@ def test_true_extremes_pass(case):
     ("XLF ต่ำสุดในกลุ่ม US Sector ที่ -7.37%", "rank.us_sector.XLF"),
     ("กลุ่ม Low Beta ติดลบมากที่สุดที่ -3.42%", "beta.low_beta.avg_21d"),
     ("IEF มีผลตอบแทน 21 วันสูงสุดของทั้งลิสต์ที่ +1.21%", "ret.IEF.21d"),
+    ("กลุ่ม Market Beta เฉลี่ย 21 วันอยู่ที่ -6.21% ซึ่งสูงที่สุด และเฉลี่ย 1 วันอยู่ที่ +0.36%", "beta.market_beta.avg_21d", "beta.market_beta.avg_1d"),
+    ("กลุ่ม High Beta เฉลี่ย 21 วันอยู่ที่ -9.90% ซึ่งสูงที่สุด และเฉลี่ย 1 วันอยู่ที่ +0.71%", "beta.high_beta.avg_21d", "beta.high_beta.avg_1d"),
     ("ผลตอบแทน 1 สัปดาห์ของ DBC ลดลงมากที่สุดที่ -3.46%", "retw.DBC.1w"),                 # ไม่บอกกลุ่ม IWM จึงนับ
 ])
 def test_false_extremes_are_named(case):
@@ -158,7 +170,8 @@ def test_a_failed_draft_is_fixed_and_the_reason_is_kept():
     (resp, left, model, hist), asked = _run([GOOD])
     assert resp == GOOD and left == [] and model == "m1"
     assert asked == [(BAD, ["false_extreme"])]
-    assert len(hist) == 1 and "EEM" in hist[0][0]
+    assert len(hist) == 1 and "EEM" in hist[0][0]["finding"]
+    assert hist[0][0]["sentence"] == PUBLISHED_WRONG[0][0]      # ประโยคเดิม ไม่ใช่ประโยคที่แก้แล้ว
 
 
 def test_every_gate_runs_again_on_the_fixed_draft():
@@ -240,7 +253,8 @@ def test_main_repairs_then_publishes_and_says_so(monkeypatch):
     assert row["status"] == "published" and row["validation_log"] == []
     assert row["body_th"] == bg.to_text(GOOD)
     assert row["body_json"]["sections"] == GOOD["sections"]
-    assert "EEM" in row["body_json"]["repairs"][0][0]
+    assert "EEM" in row["body_json"]["repairs"][0][0]["finding"]
+    assert row["body_json"]["repairs"][0][0]["sentence"] == PUBLISHED_WRONG[0][0]
     assert "หลังแก้ 1 ครั้ง" in w.sent[0]
     assert "-15.54" in w.prompts[1] and w.budgets[1] == brief_main.REPAIR_BUDGET_S
 
