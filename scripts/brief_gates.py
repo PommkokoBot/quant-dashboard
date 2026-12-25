@@ -728,12 +728,24 @@ def _extreme_claims(text: str) -> list[tuple[str, bool, int, int]]:
     return out
 
 
+# "[ตัวเลข] ซึ่งสูงที่สุด" ชี้กลับไปหาตัวเลขข้างหน้า ไม่ใช่ตัวถัดไป (25 ธ.ค. 2026:
+# "21 วันอยู่ที่ -3.42% ซึ่งสูงที่สุด และ 1 วันอยู่ที่ -0.27%" เคยถูกจับคู่กับ -0.27)
+# ระหว่างตัวเลขกับคำยอมแค่คำเชื่อมในรายการนี้ มีอย่างอื่นคั่น (เช่นชื่อกอง) = คนละเรื่อง
+_POINTS_BACK_RE = re.compile(
+    r"\d\s*(?:%|จุด|เท่า)?\s*\(?\s*(?:ซึ่ง|โดย)?\s*(?:ถือว่า|ถือเป็น|นับว่า|นับเป็น|เป็น)?\s*"
+    r"(?:ค่า|ระดับ|ผลตอบแทน)?(?:ที่)?\s*(?:" + "|".join(sorted(DOWN_BEFORE, key=len, reverse=True)) + r")?\s*$")
+# "ซึ่งสูงที่สุดที่ +2.19%": มีตัวเลขของตัวเองติดหลังคำ ตัวนั้นชนะเสมอ
+_OWN_NUMBER_RE = re.compile(r"^\s*(?:อยู่)?(?:ที่|คือ)?\s*[+\-−]?\d")
+
+
 def _claimed_fact(text: str, start: int, end: int, cited: list):
     """fact ที่คำ "ที่สุด" กำลังพูดถึง = ตัวเลขแรกหลังคำในอนุประโยคเดียวกัน
-    ถ้าไม่มี ใช้ตัวเลขสุดท้ายก่อนคำ · ไม่มีเลยคืน None"""
+    ถ้าไม่มี หรือคำนั้นชี้กลับ ใช้ตัวเลขสุดท้ายก่อนคำ · ไม่มีเลยคืน None"""
     after = text[end:]
     cuts = [i for i in (after.find(w) for w in CLAUSE_BREAKS) if i >= 0]
     after = after[:min(cuts)] if cuts else after
+    if _POINTS_BACK_RE.search(text[:start]) and not _OWN_NUMBER_RE.match(after):
+        after = ""
     numbers = [n for n, _ in _numbers(after)][:1] or [n for n, _ in _numbers(text[:start])][-1:]
     for n in numbers:
         for f in cited:

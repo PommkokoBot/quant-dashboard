@@ -610,6 +610,15 @@ def held_message(trade_date: str, findings: list[bg.Finding], repairs: int = 0) 
 
 # --------------------------------------------------------------------------
 
+def failed_lines(response: dict, findings: list) -> list[dict]:
+    """เหตุผลที่ตก คู่กับประโยคเดิมที่ทำให้ตก
+
+    เก็บประโยคด้วย เพราะเหตุผลอย่างเดียวบอกไม่ได้ว่าโมเดลเขียนผิดหรือด่านอ่านผิด
+    """
+    said = {where: str(s.get("text", "")) for where, s in bg._sentences(response)}
+    return [{"finding": f.line(), "sentence": said.get(f.where, "")} for f in findings]
+
+
 def repair_until_clean(response: dict, findings: list, model: str, redo, check,
                        may_start, max_repairs: int = MAX_REPAIRS):
     """ส่งร่างที่ตกด่านกลับไปแก้จนกว่าจะผ่าน หรือครบจำนวนครั้ง
@@ -625,8 +634,8 @@ def repair_until_clean(response: dict, findings: list, model: str, redo, check,
             print("  ไม่เหลือเวลาพอให้แก้ร่างอีกรอบ")
             break
         print(f"\nร่างไม่ผ่าน {len(findings)} จุด · ส่งกลับไปแก้ครั้งที่ {len(history) + 1}")
-        for f in findings:
-            print(f.line())
+        for row in failed_lines(response, findings):
+            print(f"{row['finding']}\n    ประโยคเดิม: {row['sentence']}")
         # จับทุกชนิดโดยตั้งใจ (เน็ตหลุด โมเดลไม่ว่าง ไม่ใช่ JSON โครงผิดรูป): การแก้
         # เป็นของแถม ถ้าปล่อยให้ล้ม จะไม่เหลือทั้งแถวในฐานข้อมูลและข้อความใน Telegram
         try:
@@ -638,7 +647,7 @@ def repair_until_clean(response: dict, findings: list, model: str, redo, check,
         if not isinstance(fixed, dict) or not fixed.get("sections"):
             print("  ร่างที่แก้มาไม่มีเนื้อหา ใช้ร่างเดิม")
             break
-        history.append([f.line() for f in findings])
+        history.append(failed_lines(response, findings))
         response, model, findings = fixed, fixed_model, left
     return response, findings, model, history
 
