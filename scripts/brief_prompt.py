@@ -10,16 +10,18 @@ Nothing here talks to anything: a Selection goes in, two strings come out.
 """
 from __future__ import annotations
 
+import json
+
 from brief_facts import Selection
-from brief_gates import (BODY_MAX_CHARS, BREADTH_WEAK_PCT, DIVERGE_WORDS,
+from brief_gates import (BODY_MAX_CHARS, BOTTOM_WORDS, BREADTH_WEAK_PCT, DIVERGE_WORDS,
                          EXPAND_ATR_PCTILE, EXPAND_WORDS,
                          EXTREME_PCTILE, EXTREME_WORDS, FORBIDDEN_EN, FORBIDDEN_TH,
-                         FRAGILE_WORDS, LEADER_WORDS, STRONG_POS_MIN,
+                         FRAGILE_WORDS, LEADER_WORDS, LEAST_WORDS, MOST_WORDS, STRONG_POS_MIN,
                          STRONG_WORDS, SUPERLATIVE_PCTILE,
                          SUPERLATIVE_WORDS, VAGUE_TIME_TH, VOL_RVOL_MIN,
                          VOL_Z_MIN, VOLUME_WORDS, WIDE_PCTILE, WIDE_WORDS)
 
-PROMPT_VERSION = "v2.7"
+PROMPT_VERSION = "v2.8"
 
 # เป้าหมายจำนวนตัวเลขต่อหัวข้อ (รอบ B2b-1.1 · 16 พ.ย. 2026)
 #
@@ -37,7 +39,7 @@ SECTION_NUMBERS_TARGET = 12
 # never carry the same prompt_version with different instructions behind them.
 # A test compares this against the rendered SYSTEM text: when it fails, update
 # BOTH -- the fingerprint and the version right above it.
-PROMPT_FINGERPRINT = "c37d0f402d0c"
+PROMPT_FINGERPRINT = "da356f271d8d"
 
 # The sections, in order, with what each one is for. Written as part of the
 # request rather than the system rules because this is the part most likely to
@@ -171,6 +173,12 @@ SYSTEM = """คุณคือคนที่อ่านแผ่นตัว�
     ห้ามไล่ตัวเลขทั้งคู่ให้ดูเหมือนมีการเปรียบเทียบ
     และห้ามใช้คำเปรียบเทียบ เช่น สูงกว่า ต่ำกว่า มากกว่า น้อยกว่า
     ถ้าตัวเลขที่ประโยคนั้นอ้างเท่ากันหมด เพราะไม่มีอะไรต่างกันให้เปรียบ
+20. คำว่า {most} ใช้ได้เฉพาะกับ fact ที่จัดอันดับมาให้แล้ว (rank.*)
+    หรือค่าเฉลี่ยของกลุ่มตามพฤติกรรม (beta.*) และต้องเป็นที่สุดจริงในกลุ่มนั้น
+    ตัวเลขอื่น เช่น ผลตอบแทน 1 สัปดาห์ หรือ 13 สัปดาห์ ให้บอกแค่ตัวเลข
+    ห้ามเทียบเองแล้วสรุปว่ากองไหนมากหรือน้อยที่สุด
+    เมื่อใช้คำเหล่านี้ ต้องมีตัวเลขของกองนั้นตามหลังในประโยคเดียวกันเสมอ
+    ข้อนี้ไม่เกี่ยวกับคำว่า จุดสูงสุด และประโยคเปิดตามข้อ 18
 
 ภาษา เขียนภาษาไทย แต่คง ticker และศัพท์เทคนิคไว้เป็นภาษาอังกฤษ
 เช่น SPY, Breadth, Momentum, Low Beta, SMA200, drawdown
@@ -198,6 +206,7 @@ SYSTEM = """คุณคือคนที่อ่านแผ่นตัว�
     diverge=_words(DIVERGE_WORDS),
     strong=_words(STRONG_WORDS), strong_min=STRONG_POS_MIN,
     expand=_words(EXPAND_WORDS), expand_min=EXPAND_ATR_PCTILE,
+    most=_words(MOST_WORDS + LEAST_WORDS + BOTTOM_WORDS),
     sec_max=SECTION_NUMBERS_TARGET,
     maxchars=BODY_MAX_CHARS,
 )
@@ -221,6 +230,22 @@ def _fmt(value: float, unit: str) -> str:
     if unit == "times":
         return f"{value:.2f} เท่า"
     return f"{value:g}"
+
+
+def build_repair(user: str, response: dict, findings) -> str:
+    """คำขอให้แก้ร่างที่ตกด่าน: ข้อมูลชุดเดิม + ร่างเดิม + เหตุผลที่ตก
+
+    ส่ง fact ทั้งชุดซ้ำโดยตั้งใจ โมเดลจำรอบก่อนไม่ได้ และเหตุผลที่ตกอ้างถึง
+    fact ที่ร่างเดิมไม่ได้ใช้ · ให้คืนทั้งฉบับ ไม่ใช่เฉพาะประโยคที่แก้ เพราะ
+    ทุกด่านจะตรวจใหม่ทั้งฉบับ
+    """
+    lines = [user, "", "ร่างก่อนหน้าของคุณ",
+             json.dumps({"sections": response.get("sections") or []}, ensure_ascii=False),
+             "", "ร่างนี้ไม่ผ่านการตรวจเพราะ"]
+    lines += [f"- {f.where}: {f.detail}" for f in findings]
+    lines += ["", "แก้เฉพาะประโยคที่ระบุไว้ข้างบน คงประโยคอื่นไว้ตามเดิม",
+              "กติกาทุกข้อยังใช้เหมือนเดิม และตอบเป็น JSON ทั้งฉบับในรูปแบบเดิม"]
+    return "\n".join(lines)
 
 
 def build_user(sel: Selection) -> str:

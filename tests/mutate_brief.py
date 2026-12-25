@@ -171,8 +171,8 @@ MUTATIONS = [
      "the baseline of every week would be offered as the baseline of a month"),
 
     ("M32", "scripts/brief_gates.py", "validate drops gate 5",
-     "            + gate4_adjectives(response, sel)\n            + gate5_seasonal(response, sel))",
-     "            + gate4_adjectives(response, sel))",
+     "            + gate4_adjectives(response, sel)\n            + gate5_seasonal(response, sel)\n",
+     "            + gate4_adjectives(response, sel)\n",
      "gate 5 would exist, be tested, and never run on a real brief"),
 
     ("M33", "scripts/brief_gates.py", '"ขาดลอย" threshold loosened',
@@ -359,7 +359,7 @@ MUTATIONS = [
     # ⚠️ mutant นี้ตรึงสตริงเวอร์ชันไว้ ทุกครั้งที่ขยับ PROMPT_VERSION ต้องแก้
     # สองค่านี้ตามด้วย ไม่งั้นมันจะ "หาเป้าไม่เจอ" แล้วนับเป็นตัวที่รอด
     ("M69", "scripts/brief_prompt.py", "the new rule added without a version bump",
-     'PROMPT_VERSION = "v2.7"', 'PROMPT_VERSION = "v2.6"',
+     'PROMPT_VERSION = "v2.8"', 'PROMPT_VERSION = "v2.7"',
      "briefs written under the new rules would claim the older prompt"),
 
     # ---- รอบ B2b-1.1 · prompt บอกให้เลือก + วิธีเรียงลำดับ ----------------

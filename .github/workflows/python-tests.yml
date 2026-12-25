@@ -51,3 +51,6 @@ jobs:
 
       - name: The N1 settle rule can go red
         run: python tests/mutate_n1.py
+
+      - name: The superlative gate and the repair loop can go red
+        run: python tests/mutate_repair.py
