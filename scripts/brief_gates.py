@@ -738,6 +738,83 @@ _POINTS_BACK_RE = re.compile(
 _OWN_NUMBER_RE = re.compile(r"^\s*(?:อยู่)?(?:ที่|คือ)?\s*[+\-−]?\d")
 
 
+def _tickers_in(text: str, universe) -> list[tuple[str, int]]:
+    """ชื่อกองทุกตัวในข้อความ: (ชื่อ, ตำแหน่งที่จบ)"""
+    return [(m.group(), m.end()) for m in re.finditer(r"(?<![A-Za-z0-9&])[A-Z]{2,5}(?![A-Za-z0-9])", text)
+            if m.group() in universe]
+
+
+def _own_clause(text: str, start: int, end: int) -> tuple[str, str]:
+    """ข้อความก่อนและหลังคำ เฉพาะในอนุประโยคเดียวกัน"""
+    before, after = text[:start], text[end:]
+    before = before[max([0] + [before.rfind(w) + len(w) for w in CLAUSE_BREAKS if w in before]):]
+    cuts = [i for i in (after.find(w) for w in CLAUSE_BREAKS) if i >= 0]
+    return before, (after[:min(cuts)] if cuts else after)
+
+
+# อันดับ "ทั้งลิสต์" ในแผ่นมีแต่ผลตอบแทน 21 วัน · คำเหล่านี้ใกล้คำ "ที่สุด" แปลว่า
+# กำลังพูดถึงตัวชี้วัดหรือกรอบเวลาอื่น ซึ่งสองทางลัดข้างล่างพิสูจน์ให้ไม่ได้
+_OTHER_METRIC_RE = re.compile(r"ปริมาณ|ผันผวน|ATR|ส่วนต่าง|ตำแหน่งราคา|สัปดาห์|เดือน|ปี|(?<!\d)(?!21\s*วัน)\d+\s*วัน")
+
+
+def _about_other_metric(before: str, after: str) -> bool:
+    near = re.split("และ|โดย|พร้อม|ซึ่ง", after)[0]
+    return bool(_OTHER_METRIC_RE.search(before) or _OTHER_METRIC_RE.search(near))
+
+
+# 26 ธ.ค. 2026: "IBIT, ETHA และ DBB ที่ลดลง -16.77%, -6.00% และ -4.18% ตามลำดับ โดย IBIT
+# มีผลตอบแทนต่ำสุดของทั้งลิสต์" เป็นความจริง แต่ถูกตัดสินด้วยเลขของ DBB ซึ่งอยู่ใกล้คำกว่า
+def _named_fact(text: str, start: int, end: int, cited: list, universe):
+    """fact ของกองที่ถูกเอ่ยชื่อเป็นประธานของคำ "ที่สุด" โดยไม่มีเลขของตัวเองตามมา
+
+    คืนค่าเฉพาะเมื่อเหลือคำตอบเดียว: กองนั้นมี fact ที่อ้างและเขียนเลขไว้ในประโยค
+    แค่ตัวเดียว · มีหลายตัวแปลว่าไม่รู้ว่าหมายถึงกรอบเวลาไหน ให้กติกาเดิมตัดสิน
+    """
+    before, after = _own_clause(text, start, end)
+    named = _tickers_in(before, universe)
+    if not named or _numbers(before[named[-1][1]:]) or _about_other_metric(before[named[-1][1]:], after):
+        return None
+    m = NUMBER_RE.search(after)
+    if _numbers(after) and not _tickers_in(after[:m.start()] if m else after, universe):
+        return None           # เลขที่ตามมาเป็นของคำนี้เอง
+    said = [n for n, _ in _numbers(text)]
+    own = [f for f in cited if f.ticker == named[-1][0] and f.value is not None
+           and any(_matches(n, f.value) or _matches(n, abs(f.value)) for n in said)]
+    return own[0] if len({(f.id.split(".")[0], f.value) for f in own}) == 1 else None
+
+
+# "อันดับ 1 สูงสุดของทั้งลิสต์" คือชื่อที่แผ่นตั้งให้ fact เอง (RANK_LABEL) · เลข 1 เคยถูก
+# อ่านเป็นตัวเลขที่คำชี้กลับไปหา ประโยคที่ลอกป้ายมาตรงตัวจึงตก (26 ธ.ค. 2026 สองร่างติด)
+_POSITION_RE = re.compile(r"(?:อันดับ|ลำดับ)(?:ที่)?\s*(\d+)\s*(?:ที่)?\s*$")
+
+
+def _position_claim(text: str, start: int, end: int, want_max: bool,
+                    cited: list, sel: Selection) -> str | None:
+    """"อันดับ N สูงสุด/ต่ำสุด" ตรวจกับ fact อันดับ N ตรง ๆ
+
+    None = ไม่ใช่รูปนี้หรือขอบเขตนี้ไม่มีลำดับให้ตรวจ ไปใช้กติกาปกติ ·
+    "" = จริง · ข้อความอื่น = เหตุผลที่ไม่จริง
+    """
+    m = _POSITION_RE.search(text[:start])
+    if not m:
+        return None
+    before, after = _own_clause(text, start, end)
+    if "ทั้งลิสต์" not in after and "ทั้งหมด" not in after:
+        return None
+    n = int(m.group(1))
+    first = _tickers_in(before, sel.universe)
+    if _about_other_metric(before[first[-1][1]:] if first else before, after):
+        return None
+    named = first or _tickers_in(after, sel.universe)[:1]
+    real = sel.by_id().get(f"rank.all_{'top' if want_max else 'bottom'}.{n}")
+    if real is None or not named:
+        return None
+    ticker = named[-1][0]
+    if ticker != real.ticker:
+        return f"เขียนว่า {ticker} เป็นอันดับ {n} แต่อันดับ {n} จริงคือ {real.label} ({real.value:.2f})"
+    return "" if any(f.ticker == ticker and f.value == real.value for f in cited) else None
+
+
 def _claimed_fact(text: str, start: int, end: int, cited: list):
     """fact ที่คำ "ที่สุด" กำลังพูดถึง = ตัวเลขแรกหลังคำในอนุประโยคเดียวกัน
     ถ้าไม่มี หรือคำนั้นชี้กลับ ใช้ตัวเลขสุดท้ายก่อนคำ · ไม่มีเลยคืน None"""
@@ -806,7 +883,13 @@ def gate6_extremes(response: dict, sel: Selection) -> list[Finding]:
         text = str(sentence.get("text", ""))
         cited = [index[f] for f in (sentence.get("facts") or []) if f in index]
         for word, want_max, start, end in _extreme_claims(text):
-            fact = _claimed_fact(text, start, end, cited)
+            position = _position_claim(text, start, end, want_max, cited, sel)
+            if position is not None:
+                if position:
+                    out.append(Finding(6, "false_extreme", where, position))
+                continue
+            fact = (_named_fact(text, start, end, cited, sel.universe)
+                    or _claimed_fact(text, start, end, cited))
             peers = _peers(fact, text, want_max, sel) if fact is not None else None
             if not peers or len(peers) < 2:
                 out.append(Finding(

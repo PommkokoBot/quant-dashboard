@@ -46,7 +46,7 @@ def _sel() -> Selection:
     f += [Fact(f"risk.{t}.atr_pctile_1y", f"{t} ATR", v, "pctile", ticker=t) for t, v in {"HACK": 97.62, "SPY": 93.25}.items()]
     f += [Fact("risk.SPY.pct_from_high", "SPY ห่างจุดสูงสุด", -9.77, "pct", ticker="SPY"),
           Fact("breadth.today.pct", "เหนือ SMA200", 25.81, "pct_level")]
-    return Selection(facts=f, universe=set(W13) | {"HACK"}, trade_date="2026-12-11")
+    return Selection(facts=f, universe=set(W13) | {"HACK", "CIBR", "UNG", "IBIT", "ETHA", "BLOK", "XLC", "XLF", "XLK", "INDA"}, trade_date="2026-12-11")
 
 
 def _resp(text, *facts):
@@ -119,6 +119,50 @@ def test_false_extremes_are_named(case):
     ("EEM ลดลงมากที่สุด", "retw.EEM.13w"),                                               # ไม่มีตัวเลขให้ผูก
 ])
 def test_what_cannot_be_proven_is_held(case):
+    assert _codes(*case) == ["unproven_extreme"]
+
+
+# --- 26 ธ.ค. 2026: รอบซ้อมป้ายไทย ด่าน 6 ตีตกประโยคจริงสามประโยค บทสรุปจึงใช้โควตาแก้หมดพอดี
+TOP3 = ("rank.all_top.1", "rank.all_top.2", "rank.all_top.3")
+LOW3 = ("rank.all_bottom.1", "rank.all_bottom.2", "rank.all_bottom.3")
+LOW_LIST = "ท้ายแถวของทั้งลิสต์คือ IBIT, ETHA และ BLOK ที่ลดลง -37.78%, -31.05% และ -18.28% ตามลำดับ "
+
+
+@pytest.mark.parametrize("case", [
+    (LOW_LIST + "โดย IBIT มีผลตอบแทนต่ำสุดของทั้งลิสต์", *LOW3),
+    (LOW_LIST + "โดย IBIT มีผลตอบแทน 21 วันต่ำสุดของทั้งลิสต์ และ ETHA อยู่ที่ -31.05%", *LOW3),
+    ("HACK มาแรงเป็นอันดับ 1 สูงสุดของทั้งลิสต์และมีเปอร์เซ็นไทล์ของ ATR ที่ 97.62", "rank.all_top.1", "risk.HACK.atr_pctile_1y"),
+    ("HACK มาแรงจากการเป็นอันดับ 1 สูงสุดของทั้งลิสต์ที่ +15.33% และมีเปอร์เซ็นไทล์ของ ATR ที่ 97.62", "rank.all_top.1", "risk.HACK.atr_pctile_1y"),
+    ("SPY อยู่ที่ -7.18% ขณะที่อันดับ 1 สูงสุดของทั้งลิสต์คือ HACK ที่ +15.33%", "ret.SPY.21d", "rank.all_top.1"),
+    ("ETHA เป็นอันดับ 2 ต่ำสุดของทั้งลิสต์ที่ -31.05%", "rank.all_bottom.2"),
+])
+def test_true_sentences_the_gate_used_to_reject(case):
+    assert _codes(*case) == []
+
+
+@pytest.mark.parametrize("case", [
+    (LOW_LIST + "โดย ETHA มีผลตอบแทนต่ำสุดของทั้งลิสต์", *LOW3),
+    ("CIBR มาแรงเป็นอันดับ 1 สูงสุดของทั้งลิสต์", "rank.all_top.1", "rank.all_top.2"),
+    ("HACK เป็นอันดับ 1 ต่ำสุดของทั้งลิสต์ที่ +15.33%", "rank.all_top.1"),
+    ("HACK เป็นอันดับ 2 สูงสุดของทั้งลิสต์ที่ +15.33%", "rank.all_top.1"),
+    ("HACK อยู่หัวแถว ส่วน CIBR เป็นอันดับ 1 สูงสุดของทั้งลิสต์", *TOP3),
+])
+def test_the_same_shapes_with_the_wrong_fund_are_named(case):
+    assert _codes(*case) == ["false_extreme"]
+
+
+@pytest.mark.parametrize("case", [
+    ("HACK เป็นอันดับ 1 สูงสุดในกลุ่ม US Sector ที่ +15.33%", "rank.all_top.1"),            # ผิดกลุ่ม
+    ("HACK เป็นอันดับ 1 สูงสุดของทั้งลิสต์ในรอบ 13 สัปดาห์", "rank.all_top.1"),              # ผิดกรอบเวลา
+    ("HACK เป็นอันดับ 1 สูงสุดของทั้งลิสต์ในรอบ 1 วัน", "rank.all_top.1"),
+    ("HACK มี ATR เป็นอันดับ 1 สูงสุดของทั้งลิสต์", "rank.all_top.1"),                      # ผิดตัวชี้วัด
+    ("HACK เป็นอันดับ 1 สูงสุดของทั้งลิสต์", "rank.all_top.2"),                             # ไม่ได้อ้าง fact
+    ("ETHA มีเปอร์เซ็นไทล์ 97.62 โดย HACK มีผลตอบแทน 13 สัปดาห์ต่ำสุดของทั้งลิสต์", "risk.HACK.atr_pctile_1y"),
+    # กองเดียวมีสองเลขในประโยค ไม่รู้ว่าหมายถึงตัวไหน และเลขท้ายเป็นของกองที่แผ่นไม่มีครบ
+    ("EEM อยู่ที่ -15.54% และ -7.64% ส่วน HACK ATR ที่ 97.62 โดย EEM มีผลตอบแทนต่ำสุดของทั้งลิสต์",
+     "retw.EEM.13w", "ret.EEM.21d", "risk.HACK.atr_pctile_1y"),
+])
+def test_shortcuts_prove_only_what_the_sheet_ranks(case):
     assert _codes(*case) == ["unproven_extreme"]
 
 
