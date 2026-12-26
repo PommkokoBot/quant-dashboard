@@ -215,7 +215,7 @@ def test_the_repair_request_carries_facts_draft_and_reason():
 
 
 class _World:
-    def __init__(self, m, answers, prior=None, argv=()):
+    def __init__(self, m, answers, prior=None, argv=(), labels=None):
         self.rows, self.sent, self.prompts, self.budgets = [], [], [], []
         it = iter(answers)
 
@@ -231,6 +231,8 @@ class _World:
             @staticmethod
             def now(tz=None):
                 return type("T", (), {"strftime": lambda s, f: "x"})()
+        # ป้ายไทยมีชุดเทสต์ของตัวเอง (test_brief_labels.py) ที่นี่ปิดไว้เพื่อเทียบข้อความตรงตัว
+        m.setattr(brief_main.bl, "load_labels", lambda: labels or {})
         m.setattr(sys, "argv", ["brief.py", *argv])
         m.setenv("GEMINI_API_KEY", "x")
         m.setattr(brief_main, "client", lambda: object())

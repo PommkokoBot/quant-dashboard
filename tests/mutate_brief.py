@@ -503,7 +503,8 @@ def main() -> int:
     try:
         # sql/ ด้วย: tests/test_n1_settle.py อ่านไฟล์ SQL เพื่อตรวจว่ากติกาเวลานิ่ง
         # ในสองภาษาตรงกัน (รอบ N1) · ไม่มีโฟลเดอร์นี้ baseline จะแดงตั้งแต่ต้น
-        for d in ("scripts", "tests", "sql"):
+        # config/ ด้วย: scripts/brief_labels.py อ่านตารางป้ายไทย (26 ธ.ค. 2026)
+        for d in ("scripts", "tests", "sql", "config"):
             shutil.copytree(ROOT / d, tmp / d)
         # ไฟล์ workflow ถูกล็อกด้วย tests/test_workflows.py จึงต้องมาอยู่ใน
         # สำเนาด้วย ไม่งั้น mutation ของมันจะรายงานว่า BROKEN

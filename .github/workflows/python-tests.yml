@@ -15,6 +15,7 @@ on:
     branches: [main]
     paths:
       - "scripts/**"
+      - "config/**"        # ตารางป้ายไทยที่บทสรุปใช้
       - "tests/test_*.py"
       - "tests/mutate_*.py"
       - "requirements.txt"
@@ -57,3 +58,6 @@ jobs:
 
       - name: Round B (new funds, breadth label) can go red
         run: python tests/mutate_round_b.py
+
+      - name: Thai labels can go red
+        run: python tests/mutate_labels.py

@@ -83,8 +83,8 @@ REPAIR_MUTATIONS = [
      "        notify.send(held_message(trade_date, findings, len(history))",
      "        notify.send(held_message(trade_date, findings)", "Peat could not tell that two repairs already failed"),
     ("R16", B, "held message hides the repairs (stored held)",
-     "                else held_message(trade_date, findings, len(history))",
-     "                else held_message(trade_date, findings)", "same, when nothing was published before"),
+     "            else held_message(trade_date, findings, len(history))",
+     "            else held_message(trade_date, findings)", "same, when nothing was published before"),
 ]
 
 
