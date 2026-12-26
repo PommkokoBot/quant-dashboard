@@ -168,10 +168,12 @@ const server = http.createServer(async (req, res) => {
     const b = JSON.parse(await body(req) || "{}");
     // broad_market = SPY เท่านั้น → วาดได้ 0 กอง (ทดสอบเคสว่าง)
     if (b.p_universe === "broad_market") return send([{ ticker: "SPY" }]);
+    // bond_fx (รอบ B): หน้าเว็บขอตอนล็อกอิน ลิสต์ว่างทำให้ทั้งแท็บโหลดไม่ได้
+    if (b.p_universe === "bond_fx") return send([{ ticker: "SPY" }]);
     // asset_class = SPY + 4 กอง → วาดได้ 4 กอง ซึ่งต่ำกว่า SMALL_UNIVERSE_N (10)
     // ใช้ทดสอบกฎ "กลุ่มเล็กรายงานเป็นจำนวน ไม่ตีเป็น % และไม่ขึ้นธง" ของมติ 46 ·
     // ยืมกอง S1-S4 มาใช้ซ้ำ ไม่แตะ INSTRUMENTS และไม่แตะราคา จึงไม่ขยับค่า GOLDEN ของชุดอื่น
-    // (หน้าเว็บมี universe ให้เลือกแค่ 4 ชื่อ จึงต้องใช้ชื่อจริง ไม่ตั้งชื่อใหม่)
+    // (หน้าเว็บมี universe ให้เลือกแค่ไม่กี่ชื่อ จึงต้องใช้ชื่อจริง ไม่ตั้งชื่อใหม่)
     if (b.p_universe === "asset_class") {
       return send([{ ticker: "SPY" }, { ticker: "S1" }, { ticker: "S2" }, { ticker: "S3" }, { ticker: "S4" }]);
     }

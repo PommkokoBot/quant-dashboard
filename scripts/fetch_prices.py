@@ -310,9 +310,17 @@ def run(lookback_days: int, full_history: bool, only_ticker: str | None):
                 continue
 
             basis = None
+            new_fund = False
             if not full_history:
                 stored = get_stored_rows(client, instrument_id, start)
-                basis = detect_basis_change(stored, df)
+                # Nothing on file in the whole window: a fund just added, or one
+                # switched back on after a gap. Ten days would leave it without
+                # SMA200/beta (or with a hole in the middle), so pull it all.
+                new_fund = not stored
+                if new_fund:
+                    df = fetch_yf_history(ticker, None, True)
+                    print(f"[new] {ticker}: no stored rows since {start} -> full history pulled")
+                basis = None if new_fund else detect_basis_change(stored, df)
                 if basis:
                     # Re-pull everything so the whole adjusted series sits on
                     # ONE basis again (never splice two download dates).
@@ -320,7 +328,7 @@ def run(lookback_days: int, full_history: bool, only_ticker: str | None):
                     rebased += 1
                     print(f"[rebase] {ticker}: {basis['reason']} changed on {basis['date']} -> full history re-pulled")
 
-            use_full = full_history or basis is not None
+            use_full = full_history or new_fund or basis is not None
             _, prior_close = (None, None) if use_full else get_last_close(client, instrument_id)
             rows, flags = build_rows_and_flags(instrument_id, df, prior_close)
             upsert_ohlcv(client, rows)
