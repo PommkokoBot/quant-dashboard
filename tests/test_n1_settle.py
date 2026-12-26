@@ -212,7 +212,7 @@ class _Main:
         m.setattr(brief_main, "ensure_sheet", lambda sb, d: ({"meta": {}, "groups": {}}, "มีอยู่แล้ว"))
         m.setattr(brief_main.bg, "gate0_sheet", lambda *a, **k: [])
         m.setattr(brief_main.bf, "missing_groups", lambda s: [])
-        m.setattr(brief_main.bf, "select_facts", lambda s: type("S", (), {"facts": []})())
+        m.setattr(brief_main.bf, "select_facts", lambda s: type("S", (), {"facts": [], "universe": set()})())
         m.setattr(brief_main.bp, "build_user", lambda sel: "u")
         m.setattr(brief_main, "call_model", lambda *a, **k: ("{}", "model-x"))
         m.setattr(brief_main, "extract_json", lambda raw: {})

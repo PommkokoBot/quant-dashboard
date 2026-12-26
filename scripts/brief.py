@@ -46,6 +46,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import brief_facts as bf
 import brief_gates as bg
+import brief_labels as bl
 import brief_prompt as bp
 import notify
 
@@ -619,6 +620,33 @@ def failed_lines(response: dict, findings: list) -> list[dict]:
     return [{"finding": f.line(), "sentence": said.get(f.where, "")} for f in findings]
 
 
+def with_labels(response: dict, universe) -> dict:
+    """เติมป้ายไทยให้ฉบับที่ผ่านด่านแล้ว · ป้ายเป็นของแถม อ่านไม่ได้ก็เผยแพร่ชื่อย่อเดิม"""
+    try:
+        labels = bl.load_labels()
+    except (OSError, ValueError) as exc:
+        print(f"อ่านป้ายไทยไม่ได้ ใช้ชื่อย่อเดิม: {exc}")
+        return response
+    missing = sorted(set(universe) - set(labels))
+    if missing:
+        print("กองที่ยังไม่มีป้ายไทย (เติมที่ config/labels_th.json): " + " ".join(missing))
+    return bl.annotate(response, labels)
+
+
+def message_parts(text: str, limit: int = notify.MAX_MESSAGE_CHARS) -> list[str]:
+    """แบ่งข้อความยาวที่รอยต่อหัวข้อ · notify.send ตัดท้ายทิ้งเมื่อเกินเพดาน Telegram
+
+    ป้ายไทยทำให้บทสรุปยาวขึ้นราวหนึ่งในสิบ ฉบับที่เคยพอดีจึงอาจเสียหัวข้อท้าย ๆ
+    """
+    parts: list[str] = []
+    for block in text.split("\n\n"):
+        if parts and len(parts[-1]) + 2 + len(block) <= limit:
+            parts[-1] += "\n\n" + block
+        else:
+            parts.append(block)
+    return parts
+
+
 def repair_until_clean(response: dict, findings: list, model: str, redo, check,
                        may_start, max_repairs: int = MAX_REPAIRS):
     """ส่งร่างที่ตกด่านกลับไปแก้จนกว่าจะผ่าน หรือครบจำนวนครั้ง
@@ -752,8 +780,11 @@ def main() -> int:
         response, bg.validate(response, sel), model_used, redo,
         lambda r: bg.validate(r, sel),
         lambda: time.monotonic() - started < REPAIR_START_LIMIT_S)
-    body = bg.to_text(response)
     status = "published" if not findings else "held"
+    # ฉบับที่ตกด่านไม่เติมป้าย: คนที่มาไล่ดูต้องเห็นข้อความเดียวกับที่ด่านเห็น
+    if status == "published":
+        response = with_labels(response, sel.universe)
+    body = bg.to_text(response)
 
     print(f"\n----- บทสรุป ({status}) · {model_used} -----\n{body}\n")
     for f in findings:
@@ -784,8 +815,10 @@ def main() -> int:
         "validation_log": [f.__dict__ for f in findings],
     }, prior)
 
-    notify.send(published_message(trade_date, body, len(history)) if status == "published"
-                else held_message(trade_date, findings, len(history)))
+    for part in message_parts(
+            published_message(trade_date, body, len(history)) if status == "published"
+            else held_message(trade_date, findings, len(history))):
+        notify.send(part)
     print(f"บันทึกแล้ว · สถานะ {status} · "
           f"{datetime.now(BANGKOK).strftime('%-d %b %H:%M')}")
     # A held brief is the system working, not the system breaking: the gates
