@@ -6,8 +6,8 @@ window.QD = (function () {
   // ---------------------------------------------------------------------
   // Version is shown in the header and written into every Excel export, so a
   // report can always be traced back to the build that produced it.
-  const APP_VERSION = "1.1.0";
-  const APP_BUILD_DATE = "2026-11-24";
+  const APP_VERSION = "1.2.0";
+  const APP_BUILD_DATE = "2026-12-26";
 
   const SUPABASE_URL = "https://nsbreucmgfmphmfewnbw.supabase.co";
   const SUPABASE_ANON_KEY = "sb_publishable_7KHllF7ZjELjitvKTo0-ag_3GWgKtZp";
@@ -1204,12 +1204,13 @@ window.QD = (function () {
   // universe_def/universe_member, because the weekly brief has to rank the
   // same funds this page ranks -- and a list that exists twice drifts.
   //
-  // So these two modes now come from universe_tickers() and nothing else.
+  // So these modes now come from universe_tickers() and nothing else.
   // There is deliberately no fallback array to drop back to: a fallback that
   // silently answers with yesterday's membership is how the two halves would
   // come apart again without anyone noticing. If the RPC is unavailable the
   // tab says so (getUniverseInstruments throws, the caller shows the error).
-  const UNIVERSE_DB_MODES = ["asset_class", "broad_market"];
+  // bond_fx (round B, 2026-12-26): bonds + currencies, also from the database.
+  const UNIVERSE_DB_MODES = ["asset_class", "broad_market", "bond_fx"];
 
   // Week/Month lookback + SMA option sets (10.5) -- selectable, tied together
   // by the Timeframe picker.
@@ -1333,11 +1334,15 @@ window.QD = (function () {
   // tickerShortName()).
   const TICKER_SHORT_NAMES = {
     // Bond
-    IEF: "US 7-10Y Treasury",
+    IEF: "US 7-10Y Treasury", SHY: "US 1-3Y Treasury", TLT: "US 20+Y Treasury", TIP: "US TIPS",
+    LQD: "US IG Corporate", HYG: "US High Yield",
+    // Currency
+    UUP: "US Dollar", FXY: "Japanese Yen",
     // Broad market
     ACWI: "All Country World", DIA: "Dow Jones", EEM: "Emerging Markets", EFA: "EAFE (DM ex US/Canada)",
     EWJ: "Japan", EWT: "Taiwan", EWU: "UK", EWY: "South Korea", INDA: "India", IWM: "Russell 2000",
     MCHI: "China", QQQ: "Nasdaq 100", SPY: "S&P 500", THD: "Thailand (US-listed)", VGK: "Europe", VT: "Total World",
+    RSP: "S&P 500 Equal Weight", USMV: "US Min Volatility", IWD: "US Value", IWF: "US Growth", SCHD: "US Dividend", EWZ: "Brazil",
     // Commodity
     BNO: "Brent Oil", CPER: "Copper", DBA: "Agriculture", DBB: "Base Metals", DBC: "Commodity Index",
     GLD: "Gold", GSG: "Commodity (GSCI)", SLV: "Silver", UNG: "Natural Gas", USO: "Crude Oil (WTI)",
@@ -1351,6 +1356,7 @@ window.QD = (function () {
     CHAT: "Generative AI", CIBR: "Cybersecurity (First Trust)", CRBN: "Low Carbon", DRIV: "EV & Autonomous",
     EBIZ: "E-commerce", ESPO: "Gaming & eSports", ETHA: "Ethereum",
     FINX: "FinTech", FIW: "Water (First Trust)", GRID: "Smart Grid",
+    GDX: "Gold Miners", KRE: "US Regional Banks",
     HACK: "Cybersecurity (ETFMG)", HRTS: "GLP-1 & Obesity Care", IBB: "Biotechnology",
     IBIT: "Bitcoin", ICLN: "Clean Energy (iShares)", IGF: "Global Infrastructure",
     ITA: "Aerospace & Defense (iShares)", KROP: "AgTech & Food", KWEB: "China Internet", LIT: "Lithium & Battery (Global X)",
@@ -2194,8 +2200,9 @@ window.QD = (function () {
   // Why a separate section and not another column: breadth is a property of
   // the WHOLE market, not of one instrument, so it cannot live in a table that
   // has one row per instrument. It also deliberately ignores the Universe
-  // picker -- "how many of the 93 are making new highs" stops meaning anything
-  // if the denominator changes with a dropdown.
+  // picker -- "how many funds are making new highs" stops meaning anything if
+  // the denominator changes with a dropdown. Bonds and currencies are left out
+  // by breadth_series() itself (round B): that rule lives in SQL only.
 
   function breadthSummary(rows) {
     if (!rows || !rows.length) return null;
@@ -2275,7 +2282,7 @@ window.QD = (function () {
     }
     if (noteEl) {
       noteEl.textContent = s
-        ? `นับเฉพาะกองที่มีประวัติครบ 252 วันทำการในวันนั้น (universe ${s.universe} กอง) · กองที่เพิ่งตั้งจึงทำ "จุดสูงสุดใหม่" ไม่ได้`
+        ? `นับเฉพาะกองที่มีประวัติครบ 252 วันทำการในวันนั้น (${s.universe} กอง) · ไม่นับพันธบัตรและค่าเงิน · กองที่เพิ่งตั้งจึงทำ "จุดสูงสุดใหม่" ไม่ได้`
         : "";
     }
     renderBreadthChart(rows);

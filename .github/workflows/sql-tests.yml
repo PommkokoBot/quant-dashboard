@@ -83,6 +83,9 @@ jobs:
       - name: risk_as_of — the file installs and the assertions hold
         run: bash ./tests/sql/run_suite.sh risk_as_of
 
+      - name: round_b — the file installs and the assertions hold
+        run: bash ./tests/sql/run_suite.sh round_b
+
       # Re-running a delivered file must change nothing. Every file in sql/ is
       # pasted by hand, so "I may have run this already" is a normal state, not
       # an edge case.
@@ -111,6 +114,11 @@ jobs:
           QD_RUN_TWICE: "1"
         run: bash ./tests/sql/run_suite.sh risk_as_of
 
+      - name: round_b — running the file twice changes nothing
+        env:
+          QD_RUN_TWICE: "1"
+        run: bash ./tests/sql/run_suite.sh round_b
+
       - name: The membership_history suite can go red
         run: python3 tests/sql/mutate.py membership_history
 
@@ -125,3 +133,6 @@ jobs:
 
       - name: The risk_as_of suite can go red
         run: python3 tests/sql/mutate.py risk_as_of
+
+      - name: The round_b suite can go red
+        run: python3 tests/sql/mutate.py round_b

@@ -54,3 +54,6 @@ jobs:
 
       - name: The superlative gate and the repair loop can go red
         run: python tests/mutate_repair.py
+
+      - name: Round B (new funds, breadth label) can go red
+        run: python tests/mutate_round_b.py

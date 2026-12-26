@@ -16,6 +16,7 @@ bash ./tests/sql/run_suite.sh brief_revision
 bash ./tests/sql/run_suite.sh watchdog_1b
 bash ./tests/sql/run_suite.sh n1_settle
 bash ./tests/sql/run_suite.sh risk_as_of
+bash ./tests/sql/run_suite.sh round_b
 
 QD_RUN_TWICE=1 bash ./tests/sql/run_suite.sh membership_history   # พิสูจน์ว่ารันไฟล์ซ้ำแล้วไม่เปลี่ยนอะไร
 
@@ -24,6 +25,7 @@ python3 tests/sql/mutate.py brief_revision
 python3 tests/sql/mutate.py watchdog_1b
 python3 tests/sql/mutate.py n1_settle
 python3 tests/sql/mutate.py risk_as_of
+python3 tests/sql/mutate.py round_b
 ```
 
 ทุกที่เรียกผ่าน `bash` โดยตั้งใจ เพราะไฟล์ชุดนี้เดินทางผ่าน zip บน Windows ซึ่งไม่เก็บบิต executable
@@ -40,6 +42,7 @@ python3 tests/sql/mutate.py risk_as_of
 | `watchdog_1b` | `sql/2026-12-25_watchdog_1b.sql` | 12 กลุ่ม (T1-T11 + T11b) | 12 |
 | `n1_settle` | `sql/2026-12-25_n1_settled_prices.sql` | 19 กลุ่ม (T1-T18 + T4b) | 24 |
 | `risk_as_of` | `sql/2026-12-25_risk_as_of.sql` | 7 กลุ่ม (R1-R7) | 12 |
+| `round_b` | `sql/2026-12-26_round_b_new_funds.sql` | 5 กลุ่ม (T1-T5) | 15 |
 
 ไฟล์ที่ชุดหนึ่งจะทดสอบ เขียนไว้ในไฟล์ `target` ของชุดนั้น เป็น path นับจากรากของ repo
 ตัวขับมิวแทนต์อ่านจากไฟล์เดียวกัน **จึงทุบไฟล์ตัวเดียวกับที่ CI เอาไปรันเสมอ**

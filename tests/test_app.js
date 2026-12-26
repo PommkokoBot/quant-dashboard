@@ -196,7 +196,8 @@ const mockFailures = { events: false, health: false, universes: false };
 // เรียงตามชื่อ -- Asset Class จึงยังได้ลำดับ Faber เดิมเป๊ะ
 const MOCK_UNIVERSES = {
   asset_class: ["SPY", "EFA", "EEM", "IEF", "VNQ", "DBC"],
-  broad_market: ["IEF", "VNQ", "EEM", "EFA", "QQQ", "SPY"]
+  broad_market: ["IEF", "VNQ", "EEM", "EFA", "QQQ", "SPY"],
+  bond_fx: ["IEF", "UUP", "FXY"]
 };
 
 async function resolveRpcCall(name, params, range) {
@@ -608,6 +609,8 @@ async function main() {
     { id: 10, ticker: "EFA", name: "iShares MSCI EAFE ETF", category: "broad_market" },
     { id: 11, ticker: "EEM", name: "iShares MSCI Emerging Markets ETF", category: "broad_market" },
     { id: 12, ticker: "IEF", name: "iShares 7-10 Year Treasury Bond ETF", category: "bond" },
+    { id: 18, ticker: "UUP", name: "Invesco DB US Dollar Index Bullish Fund", category: "currency" },
+    { id: 19, ticker: "FXY", name: "Invesco CurrencyShares Japanese Yen Trust", category: "currency" },
     { id: 13, ticker: "VNQ", name: "Vanguard Real Estate ETF", category: "reit" },
     { id: 14, ticker: "DBC", name: "Invesco DB Commodity Index Fund", category: "commodity" },
     { id: 15, ticker: "ARKK", name: "ARK Innovation ETF", category: "thematic" },
@@ -619,8 +622,8 @@ async function main() {
   assert.ok(QD.state.universes.loaded, "bootDashboard ต้องโหลดรายชื่อ universe จากฐานข้อมูลตอน login");
   assert.deepStrictEqual(
     JSON.parse(JSON.stringify(universeCallLog.map((p) => p.p_universe).sort())),
-    ["asset_class", "broad_market"],
-    "เรียก universe_tickers ครบทั้งสอง universe ครั้งละหนึ่งครั้ง"
+    ["asset_class", "bond_fx", "broad_market"],
+    "เรียก universe_tickers ครบทั้งสาม universe ครั้งละหนึ่งครั้ง"
   );
   // 2) ถ้ายังโหลดไม่ได้ ต้องโยน error ไม่ใช่คืนลิสต์เปล่าหรือลิสต์สำรองในไฟล์
   //    (ลิสต์สำรองที่เงียบ = ฝั่งเว็บกับฝั่งบทสรุปแยกจากกันได้โดยไม่มีใครรู้)
@@ -644,6 +647,9 @@ async function main() {
   assert.deepStrictEqual(JSON.parse(JSON.stringify(assetClassUniverse.map((i) => i.ticker))), ["SPY", "EFA", "EEM", "IEF", "VNQ", "DBC"], "Faber-style Asset Class universe (10.2 mode 1)");
   const broadUniverse = QD.getUniverseInstruments("broad_market");
   assert.deepStrictEqual(JSON.parse(JSON.stringify(broadUniverse.map((i) => i.ticker).sort())), ["EEM", "EFA", "IEF", "QQQ", "SPY", "VNQ"], "Broad Market = category + the new IEF/VNQ (10.2 mode 2)");
+  const bondUniverse = QD.getUniverseInstruments("bond_fx");
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(bondUniverse.map((i) => i.ticker))), ["IEF", "UUP", "FXY"], "Bond & Currency มาจากฐานข้อมูล ตามลำดับที่ฐานข้อมูลให้มา (รอบ B)");
+  assert.strictEqual(QD.tickerShortName("TLT"), "US 20+Y Treasury", "กองใหม่ต้องมีชื่อสั้น");
   const thematicUniverse = QD.getUniverseInstruments("thematic");
   assert.deepStrictEqual(JSON.parse(JSON.stringify(thematicUniverse.map((i) => i.ticker))), ["ARKK"], "Thematic = category tag only (10.2 mode 3)");
   const sectorUniverse = QD.getUniverseInstruments("us_sector");
@@ -653,12 +659,12 @@ async function main() {
   assert.ok(!broadUniverse.some((i) => i.category === "us_sector"), "us_sector must not leak into Broad Market");
   assert.ok(!thematicUniverse.some((i) => i.category === "us_sector"), "us_sector must not leak into Thematic");
   assert.ok(!assetClassUniverse.some((i) => i.category === "us_sector"), "us_sector must not leak into Asset Class");
-  console.log("[ok] getUniverseInstruments: all 4 universe modes (Asset Class / Broad Market / Thematic / US Sector) resolve correctly");
+  console.log("[ok] getUniverseInstruments: all 5 universe modes (Asset Class / Broad Market / Thematic / US Sector / Bond & Currency) resolve correctly");
 
   // ---- the Universe picker actually offers the new mode ----
   const universeOptions = Array.from(window.document.getElementById("momUniversePicker").options).map((o) => o.value);
-  assert.deepStrictEqual(universeOptions, ["asset_class", "broad_market", "thematic", "us_sector"],
-    "US Sector is selectable in the UI, appended after Thematic so existing option order is unchanged");
+  assert.deepStrictEqual(universeOptions, ["asset_class", "broad_market", "thematic", "us_sector", "bond_fx"],
+    "new modes are appended last so existing option order is unchanged");
   assert.strictEqual(window.document.getElementById("momUniversePicker").value, "asset_class",
     "default universe unchanged by the addition");
 

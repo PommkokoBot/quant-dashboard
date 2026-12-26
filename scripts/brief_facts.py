@@ -291,6 +291,11 @@ def select_facts(sheet: dict) -> Selection:
     breadth = groups.get("breadth", {})
     # ป้ายเดิมเขียนว่า "วันนี้" ซึ่งเป็นคำที่ด่าน 3 ห้ามในคำตอบ · prompt จึง
     # ชวนให้โมเดลเขียนคำที่จะถูกจับทันที และบทสรุปรายสัปดาห์ยิ่งไม่ใช่ "วันนี้"
+    # ตั้งแต่รอบ B breadth_series ไม่นับพันธบัตรและค่าเงิน ตัวหารจึงเล็กกว่าจำนวนกอง
+    # ทั้งลิสต์ · ไม่บอกไว้ โมเดลจะเขียนตัวหารนี้เป็น "ทั้งหมด" · แผ่นก่อนรอบ B สองค่า
+    # เท่ากัน จึงไม่ติดป้ายนี้ให้แผ่นเก่าซึ่งนับพันธบัตรจริง
+    tracked, counted = _num(meta.get("universe_n")), _num((breadth.get("today") or {}).get("universe"))
+    scope = " ไม่รวมพันธบัตรและค่าเงิน" if tracked and counted and counted < tracked else ""
     for when, th in (("today", "ณ วันที่ของข้อมูล"), ("prior_21d", "21 วันก่อน")):
         b = breadth.get(when) or {}
         for suffix, unit, what in (("pct", "pct_level", "% ที่อยู่เหนือ SMA200"),
@@ -299,7 +304,7 @@ def select_facts(sheet: dict) -> Selection:
             v = _num(b.get(suffix))
             if v is not None:
                 out.append(Fact(id=f"breadth.{when}.{suffix}",
-                                label=f"{what} ({th})", value=v, unit=unit))
+                                label=f"{what}{scope} ({th})", value=v, unit=unit))
 
     # ---- What is on the calendar in the next two weeks ----------------------
     for i, ev in enumerate(groups.get("events", {}).get("items") or [], start=1):
