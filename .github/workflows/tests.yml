@@ -81,3 +81,9 @@ jobs:
       # A verification command nobody can verify is worse than none.
       - name: The edge-share harness can go red
         run: node tests/mutate_edge_share.js
+
+      # The benchmark line fails by not being drawn, on three Universes only,
+      # under a caption that says it is there. Nothing on screen contradicts a
+      # missing line, so the assertions have to be proved red-able here.
+      - name: The benchmark-line suite can go red
+        run: node tests/mutate_benchmark.js

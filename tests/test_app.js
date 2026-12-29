@@ -759,6 +759,19 @@ async function main() {
   assert.strictEqual(lbChart.benchmarkValue, 3);
   console.log("[ok] buildLeaderboardChartDatasets shapes data correctly for Chart.js");
 
+  // ---- the dashed Benchmark line when the benchmark is outside the Universe ----
+  // 26 ธ.ค. 2026: Bond & Currency drew no dashed line at all while the caption
+  // under the chart promised one. Thematic and US Sector have the same shape.
+  const rowsNoBench = chartRows.filter((r) => r.ticker !== "SPY");
+  assert.strictEqual(QD.buildLeaderboardChartDatasets(rowsNoBench, "SPY", 20).benchmarkValue, null,
+    "no row and nothing handed in -> still no line, exactly as before");
+  const lbFallback = QD.buildLeaderboardChartDatasets(rowsNoBench, "SPY", 20, 3);
+  assert.strictEqual(lbFallback.benchmarkValue, 3, "a benchmark outside the Universe still gets its line");
+  assert.ok(!lbFallback.labels.includes("SPY"), "...without turning the benchmark into a bar of its own");
+  assert.strictEqual(QD.buildLeaderboardChartDatasets(chartRows, "SPY", 20, 99).benchmarkValue, 3,
+    "the row in the table wins over the handed-in value, so one fund cannot be drawn from two sources");
+  console.log("[ok] Leaderboard keeps its benchmark line on a Universe that does not contain the benchmark");
+
   // ---- computeDefaultRrgSelection / buildRrgCheckboxItems / buildRotationSummaryRows (RRG redesign) ----
   const rrgLeaderboardRows = [
     { instrumentId: 30, ticker: "AAA", rank: 1, trailingReturnPct: 20 },
@@ -1083,6 +1096,25 @@ async function main() {
   const volChartAfterSort = QD.buildVolumeChartDatasets(QD.sortedMomentumRows(), 20);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(volChartAfterSort.labels)), JSON.parse(JSON.stringify(afterVolSort)),
     "both charts share the same x-axis order");
+
+  // ---- the benchmark line's number comes from the table's own engine ----
+  const benchInstHere = QD.state.momentum.universeInstruments.find((i) => i.ticker === "SPY");
+  const spyRowHere = QD.state.momentum.rows.find((r) => r.ticker === "SPY");
+  assert.ok(benchInstHere && spyRowHere && spyRowHere.trailingReturnPct != null, "fixture still has SPY with a return");
+  assert.strictEqual(QD.benchmarkTrailingReturn(benchInstHere), spyRowHere.trailingReturnPct,
+    "the line is computed by buildMergedRows with the table's own params, not by a second formula");
+  assert.strictEqual(QD.benchmarkTrailingReturn(null), null, "no benchmark chosen -> no line");
+  assert.strictEqual(QD.benchmarkTrailingReturn({ id: 999999, ticker: "NOPE", category: "x" }), null,
+    "a benchmark with no prices loaded -> no line, rather than a zero that reads as 'flat'");
+
+  const wiredWithout = QD.leaderboardChartData(QD.sortedMomentumRows().filter((r) => r.ticker !== "SPY"), benchInstHere);
+  assert.strictEqual(wiredWithout.benchmarkValue, spyRowHere.trailingReturnPct,
+    "a Universe without the benchmark still draws the line at the benchmark's own return");
+  assert.ok(!wiredWithout.labels.includes("SPY"), "...and the benchmark stays out of the bars");
+  const wiredWith = QD.leaderboardChartData(QD.sortedMomentumRows(), benchInstHere);
+  assert.strictEqual(wiredWith.benchmarkValue, spyRowHere.trailingReturnPct,
+    "a Universe that does contain it is unchanged");
+  console.log("[ok] benchmark line: same number as the table, drawn on every Universe, never a stray bar");
   assert.strictEqual(volChartAfterSort.colors[0], "#ea580c", "positive z bars are orange");
   assert.strictEqual(volChartAfterSort.colors[volChartAfterSort.labels.indexOf("EEM")], "#2563eb", "negative z bars are blue");
   // clicking the same header again flips direction

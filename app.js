@@ -6,8 +6,8 @@ window.QD = (function () {
   // ---------------------------------------------------------------------
   // Version is shown in the header and written into every Excel export, so a
   // report can always be traced back to the build that produced it.
-  const APP_VERSION = "1.2.0";
-  const APP_BUILD_DATE = "2026-12-26";
+  const APP_VERSION = "1.2.1";
+  const APP_BUILD_DATE = "2026-12-29";
 
   const SUPABASE_URL = "https://nsbreucmgfmphmfewnbw.supabase.co";
   const SUPABASE_ANON_KEY = "sb_publishable_7KHllF7ZjELjitvKTo0-ag_3GWgKtZp";
@@ -2780,15 +2780,44 @@ window.QD = (function () {
   // ---------------------------------------------------------------------
   // The two Leaderboard charts -- both driven by the table's current sort
   // ---------------------------------------------------------------------
-  function buildLeaderboardChartDatasets(rows, benchmarkTicker, maxN) {
+  // ผลตอบแทนของ benchmark เมื่อมันไม่ได้อยู่ใน Universe ที่เลือก
+  //
+  // ราคาของ benchmark ถูกโหลดมาด้วยเสมอ (ดู idSet ใน loadMomentumData) แต่ตารางมี
+  // เฉพาะกองใน Universe · กราฟเดิมหาค่าจากแถวในตารางอย่างเดียว กลุ่มที่ไม่มี SPY
+  // อยู่ด้วย (Bond & Currency · Thematic · US Sector) จึงไม่มีเส้นประเลย ทั้งที่
+  // ป้ายใต้กราฟบอกว่ามีเส้นนั้น (เห็นของจริง 26 ธ.ค. 2026)
+  //
+  // คิดด้วย buildMergedRows ตัวเดียวกับที่ตารางใช้ และด้วย params ชุดเดียวกัน
+  // ถ้าคิดสูตรเองตรงนี้ เส้นประกับตัวเลขในตารางจะกลายเป็นคนละสูตรทันที
+  function benchmarkTrailingReturn(benchInst) {
+    if (!benchInst) return null;
+    const row = buildMergedRows(
+      [benchInst], state.momentum.seriesByInstrument, state.momentum.volumeSeriesByInstrument,
+      momentumRankParams(), state.momentum.volBaselinePeriods
+    )[0];
+    return row && row.trailingReturnPct != null ? row.trailingReturnPct : null;
+  }
+
+  // fallbackBenchmarkValue = ค่าที่คิดมาจากนอกตาราง · แถวในตารางมาก่อนเสมอ
+  function buildLeaderboardChartDatasets(rows, benchmarkTicker, maxN, fallbackBenchmarkValue) {
     const top = rows.slice(0, maxN || MOMENTUM_CHART_TOP_N);
     const bench = rows.find((r) => r.ticker === benchmarkTicker);
+    const inTable = bench ? bench.trailingReturnPct : null;
     return {
       labels: top.map((r) => r.ticker),
       values: top.map((r) => r.trailingReturnPct),
       colors: top.map((r) => (!r.smaSignal ? "#94a3b8" : (r.smaSignal.pass ? "#059669" : "#dc2626"))),
-      benchmarkValue: bench ? bench.trailingReturnPct : null
+      benchmarkValue: inTable != null ? inTable : (fallbackBenchmarkValue == null ? null : fallbackBenchmarkValue)
     };
+  }
+
+  // การต่อสายของกราฟ แยกออกมาเพื่อให้ทดสอบได้ — jsdom ไม่มี Chart.js จึงเข้า
+  // renderMomLeaderboardChart ไปไม่ถึงจุดที่ตัดสินเรื่องนี้
+  function leaderboardChartData(rows, benchInst) {
+    const benchTicker = benchInst ? benchInst.ticker : null;
+    const inTable = rows.some((r) => r.ticker === benchTicker);
+    return buildLeaderboardChartDatasets(rows, benchTicker, MOMENTUM_CHART_TOP_N,
+      inTable ? null : benchmarkTrailingReturn(benchInst));
   }
 
   function buildVolumeChartDatasets(rows, maxN) {
@@ -2804,7 +2833,7 @@ window.QD = (function () {
     const canvas = byId("momLeaderboardChart");
     if (!canvas) return;
     const benchInst = state.instruments.find((i) => i.id === state.momentum.benchmarkAssetId);
-    const built = buildLeaderboardChartDatasets(rows, benchInst ? benchInst.ticker : null, MOMENTUM_CHART_TOP_N);
+    const built = leaderboardChartData(rows, benchInst);
     if (typeof Chart === "undefined") return;
     if (momLeaderboardChartInstance) { momLeaderboardChartInstance.destroy(); momLeaderboardChartInstance = null; }
     const datasets = [{ label: "Trailing Return (%)", data: built.values, backgroundColor: built.colors }];
@@ -7354,7 +7383,8 @@ window.QD = (function () {
     quadrantMapFromRotation, stateMapFromRotation, buildPriceVolumeScatterDatasets, formatPvScatterTooltip,
     renderPriceVolumeScatter, QUADRANT_ORDER, QUADRANT_COLORS, QUADRANT_UNKNOWN_LABEL, QUADRANT_UNKNOWN_COLOR,
     rankUniverseFromSeries, rankUniverseNow,
-    buildLeaderboardChartDatasets, momentumRankParams, computeMomentumFetchKey,
+    buildLeaderboardChartDatasets, benchmarkTrailingReturn, leaderboardChartData,
+    momentumRankParams, computeMomentumFetchKey,
     fetchRiskMetrics, loadBreadth, renderBreadth, renderBreadthChart, breadthSummary, buildBreadthDatasets,
     tickerShortName, computeDefaultRrgSelection, buildRrgCheckboxItems, buildRotationSummaryRows,
     // Momentum & Rotation -- data + flows
